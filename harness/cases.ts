@@ -1,9 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
-import { parse } from "yaml";
+import { parse, type ScalarTag } from "yaml";
 import type { ZodError, ZodTypeAny, z } from "zod";
 import { declaresRef, refTokens } from "./refs.js";
 import { fixtureSchema, goldSchema, inputSchema, type Fixture, type Gold, type Input } from "./schema.js";
+
+const leadingZero: ScalarTag = { tag: "tag:yaml.org,2002:str", default: true, test: /^0[0-9]+$/, resolve: (text: string) => text };
+
+export function parseYaml(text: string): unknown {
+  return parse(text, { customTags: (tags) => [leadingZero, ...(tags as ScalarTag[])] });
+}
 
 export type Case = { id: string; dir: string; input: Input; fixture: Fixture; gold: Gold };
 
@@ -16,7 +22,7 @@ function formatIssues(file: string, error: ZodError): string {
 function readYaml<S extends ZodTypeAny>(file: string, schema: S): z.infer<S> {
   let raw: unknown;
   try {
-    raw = parse(fs.readFileSync(file, "utf8"));
+    raw = parseYaml(fs.readFileSync(file, "utf8"));
   } catch (err) {
     throw new CaseError(`${file}: ${(err as Error).message}`);
   }
@@ -47,9 +53,9 @@ function checkRefs(c: Case): string[] {
   c.input.turns.forEach((t, i) => scan(`turns.${i}.say`, t.say));
   c.fixture.transfers.forEach((t, i) => {
     scan(`transfers.${i}.from`, `@${t.from}`);
-    scan(`transfers.${i}.to`, `@${t.to}`);
+    if (t.to) scan(`transfers.${i}.to`, `@${t.to}`);
   });
-  c.gold.actions.forEach((a, i) => scan(`actions.${i}.run`, a.run));
+  c.gold.actions.forEach((a, i) => scan(`actions.${i}.run`, a.run ?? ""));
   c.gold.files.forEach((f, i) => scan(`files.${i}.content`, f.content));
   scan("answer", c.gold.answer);
   scan("expect", JSON.stringify(c.gold.expect));

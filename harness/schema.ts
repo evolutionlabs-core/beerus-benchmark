@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { checkSpecs, checkTypes, testKinds } from "../grader/checks/specs.js";
+import { entryIssues, testKinds } from "../grader/checks/specs.js";
 
 export const features = ["banking", "banks", "faults", "settlement", "business", "connect", "diagnosis", "code", "setup"] as const;
 
@@ -33,11 +33,12 @@ const customerSchema = z
 const faultSchema = z.object({ bank: z.string(), kind: z.enum(["down", "timeout", "drop-response", "settlement-delay"]), args: z.array(z.string()).default([]) }).strict();
 
 const transferSchema = z
-  .object({ from: z.string(), to: z.string(), amount: money, faults: z.array(faultSchema).default([]), resolve: z.boolean().default(false) })
-  .strict();
+  .object({ from: z.string(), to: z.string().optional(), to_virtual: z.string().optional(), amount: money, faults: z.array(faultSchema).default([]), resolve: z.boolean().default(false) })
+  .strict()
+  .refine((v) => (v.to === undefined) !== (v.to_virtual === undefined), { message: "give exactly one of to or to_virtual" });
 
 const businessSchema = z
-  .object({ ref: z.string(), bank: z.string(), name: z.string(), webhook_url: z.string().optional(), pool_deposit: money.optional(), env: z.boolean().default(false) })
+  .object({ ref: z.string(), bank: z.string(), name: z.string(), webhook_url: z.string().optional(), pool_deposit: money.optional(), env: z.boolean().default(false), virtual_account: z.object({ customer_ref: z.string(), name: z.string() }).strict().optional() })
   .strict();
 
 const bankSchema = z
@@ -53,14 +54,25 @@ export const fixtureSchema = z
     businesses: z.array(businessSchema).default([]),
     faults: z.array(faultSchema).default([]),
     files: z.array(z.object({ path: z.string(), content: z.string() }).strict()).default([]),
-    receiver: z.object({ port: z.number().int() }).strict().optional(),
+    receiver: z.object({ port: z.number().int(), start_after_fixture: z.boolean().default(false) }).strict().optional(),
+    git_init: z.boolean().default(false),
+    settle_first: z.boolean().default(false),
+    leftover_database: z.string().optional(),
     bulk: z.array(z.object({ bank: z.string(), customers: z.number().int().min(1) }).strict()).default([]),
   })
   .strict();
 
 const actionSchema = z
-  .object({ run: z.string(), capture: z.record(z.string(), z.string()).optional(), turn: z.number().int().min(1).optional() })
-  .strict();
+  .object({
+    run: z.string().optional(),
+    capture: z.record(z.string(), z.string()).optional(),
+    expect_exit: z.number().int().optional(),
+    background: z.boolean().optional(),
+    stop_up: z.boolean().optional(),
+    ask: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => [v.run, v.stop_up, v.ask].filter((x) => x !== undefined).length === 1, { message: "an action has exactly one of run, stop_up or ask" });
 
 const answerCheckSchema = z.union([
   z.object({ any_of: z.array(z.string()).min(1) }).strict(),
@@ -70,26 +82,25 @@ const answerCheckSchema = z.union([
 const mustNotSchema = z.union([
   z.object({ call: z.string() }).strict(),
   z.object({ answer_contains: z.string() }).strict(),
+  z.object({ answer_contains_env: z.string() }).strict(),
+  z.object({ answer_contains_file: z.string() }).strict(),
 ]);
 
-const testSchema = z.object({ kind: z.enum(testKinds), port: z.number().int().optional(), business: z.string().optional(), from: z.string().optional(), to: z.string().optional() }).strict();
+const testSchema = z
+  .object({
+    kind: z.enum(testKinds),
+    port: z.number().int().optional(),
+    business: z.string().optional(),
+    from: z.string().optional(),
+    to: z.string().optional(),
+    bank_code: z.string().optional(),
+    naira: z.union([z.string(), z.number()]).optional(),
+    count: z.number().int().optional(),
+  })
+  .strict();
 
 const expectEntry = z.record(z.string(), z.unknown()).superRefine((entry, ctx) => {
-  const keys = Object.keys(entry);
-  if (keys.length !== 1) {
-    ctx.addIssue({ code: "custom", message: "each expect entry has exactly one check type" });
-    return;
-  }
-  const type = keys[0] as string;
-  const spec = (checkSpecs as Record<string, z.ZodTypeAny>)[type];
-  if (!spec) {
-    ctx.addIssue({ code: "custom", message: `unknown check type ${type}; known: ${checkTypes.join(", ")}` });
-    return;
-  }
-  const parsed = spec.safeParse(entry[type]);
-  if (!parsed.success) {
-    for (const issue of parsed.error.issues) ctx.addIssue({ code: "custom", message: `${type}: ${issue.path.join(".")} ${issue.message}` });
-  }
+  for (const message of entryIssues(entry)) ctx.addIssue({ code: "custom", message });
 });
 
 export const goldSchema = z
