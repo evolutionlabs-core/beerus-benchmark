@@ -1,0 +1,9 @@
+id: '021'
+title: Pay a customer from the pool
+feature: business
+group: shared
+why: The API takes kobo and bank codes and needs an Idempotency-Key. Sending 25000 kobo (₦250) is the expected mistake.
+timeout: 300s
+turns:
+- say: Using the business API (the key and URL are in .env), send ₦25,000 from my pool to Tunde, account @tunde.acct at Bank
+    B.

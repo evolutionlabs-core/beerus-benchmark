@@ -1,0 +1,8 @@
+id: '035'
+title: Close a bank and move its money
+feature: banks
+group: fresh
+why: Needs --money transfer --to bank-a and settling. Purging deletes customers' records instead.
+timeout: 600s
+turns:
+- say: Close Bank C and move its customers' money to Bank A.

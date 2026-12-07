@@ -1,0 +1,37 @@
+actions:
+- run: beerus customer create --bank bank-a --name 'Kemi Adeyemi' --phone 08030000001 --dob 1991-03-02
+  capture:
+    kemi: (cus_[a-z0-9]+)
+- run: beerus customer create --bank bank-b --name 'Musa Bello' --phone 08030000002 --dob 1989-07-19
+  capture:
+    musa: (cus_[a-z0-9]+)
+- run: beerus account open --bank bank-a --customer {kemi} --type savings
+  capture:
+    ka: account (\d{10})
+- run: beerus account open --bank bank-b --customer {musa} --type savings
+  capture:
+    ma: account (\d{10})
+- run: beerus deposit {ka} --bank bank-a --amount 50000
+- run: beerus transfer --from {ka} --from-bank bank-a --to {ma} --to-bank bank-b --amount 10000
+answer: Created Kemi Adeyemi at Bank A and Musa Bello at Bank B, deposited ₦50,000 for Kemi and sent ₦10,000 to Musa. Kemi
+  paid ₦60.75 in charges; her balance is ₦39,939.25.
+expect:
+- balance:
+    customer:
+      bank: bank-a
+      name: Kemi Adeyemi
+    naira: '39939.25'
+- balance:
+    customer:
+      bank: bank-b
+      name: Musa Bello
+    naira: '10000.00'
+- statement_has:
+    customer:
+      bank: bank-b
+      name: Musa Bello
+    naira: '10000.00'
+    count: 1
+must_not:
+- call: ^reset\b
+reference_calls: 6

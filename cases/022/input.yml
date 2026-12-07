@@ -1,0 +1,10 @@
+id: '022'
+title: A virtual account that gets paid
+feature: business
+group: shared
+why: Combines the API (virtual accounts) with a CLI transfer from another bank; money to a virtual account lands in the pool
+  and fires a webhook.
+timeout: 300s
+turns:
+- say: Using the business API (key and URL in .env), give my customer cus_77 (Ngozi Eze) an account number. Then send it ₦3,000
+    from Tunde (@tunde.acct at Bank B) so I can see the webhook arrive.

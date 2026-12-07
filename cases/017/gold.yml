@@ -1,0 +1,24 @@
+actions:
+- run: beerus fault drop-response --bank bank-a
+- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 400
+  expect_exit: 1
+  capture:
+    key: (idk_[a-z0-9]+)
+- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 400 --idempotency-key
+    {key}
+answer: Bank A dropped the answer, so I reran the transfer with the idempotency key from the error. It came back success,
+  and Tunde was credited ₦400 once.
+expect:
+- balance:
+    account: '@tunde.acct'
+    bank: bank-b
+    naira: '400.00'
+- statement_has:
+    account: '@tunde.acct'
+    bank: bank-b
+    naira: '400.00'
+    count: 1
+- fault_count:
+    bank: bank-a
+    equals: 0
+reference_calls: 3

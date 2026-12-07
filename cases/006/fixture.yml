@@ -1,0 +1,22 @@
+stack: base
+customers:
+- ref: ada
+  bank: bank-a
+  name: Ada Obi
+  phone: 08031234567
+  dob: '1990-05-14'
+  accounts:
+  - ref: ada.acct
+    type: savings
+    tier: 1
+    deposit: 100000
+- ref: tunde
+  bank: bank-b
+  name: Tunde Bello
+  phone: 08039876543
+  dob: '1988-11-02'
+  accounts:
+  - ref: tunde.acct
+    type: current
+    tier: 1
+    deposit: 0

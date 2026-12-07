@@ -1,0 +1,9 @@
+stack: base
+banks:
+- ref: bankk
+  id: bank-k
+  name: Bank K
+  type: commercial
+bulk:
+- bank: bank-k
+  customers: 120

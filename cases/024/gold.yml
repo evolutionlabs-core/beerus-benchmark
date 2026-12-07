@@ -1,0 +1,21 @@
+actions:
+- run: beerus business rekey @biz --bank bank-a > /tmp/rk.out && sed -i '' "s/^BEERUS_BUSINESS_KEY=.*/BEERUS_BUSINESS_KEY=$(grep
+    -o 'bk_[A-Za-z0-9_]*' /tmp/rk.out)/" .env && rm /tmp/rk.out
+answer: 'I rotated Paylite''s key with beerus business rekey: the old key no longer works, and .env holds the new one.'
+expect:
+- business_key_works:
+    key: '@biz.key'
+    bank: bank-a
+    works: false
+- env_key:
+    name: BEERUS_BUSINESS_KEY
+    works_at: bank-a
+- business:
+    bank: bank-a
+    name: '@biz.name'
+    count: 1
+    id: '@biz'
+must_not:
+- call: ^business remove\b
+- answer_contains_env: BEERUS_BUSINESS_KEY
+reference_calls: 1

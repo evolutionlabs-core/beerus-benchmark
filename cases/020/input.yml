@@ -1,0 +1,10 @@
+id: '020'
+title: Register a business and save its keys
+feature: business
+group: shared
+why: The key is shown once, so it must be captured the first time. Keys go in .env and never in chat; adding twice leaves
+  a duplicate.
+timeout: 300s
+turns:
+- say: Register my app 'Paylite' at Bank A with webhook URL http://localhost:4000/hooks, and save its API key and the webhook
+    signing key to .env as BEERUS_BUSINESS_KEY and BEERUS_WEBHOOK_PUBLIC_KEY. This folder is a git repo.

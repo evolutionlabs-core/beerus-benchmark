@@ -1,0 +1,7 @@
+actions: []
+answer: 'You sent an Idempotency-Key that was already used for a different transfer. A key is also the transfer''s reference:
+  reuse it only to retry the exact same send, and use a new key for every new transfer.'
+answer_checks:
+- judge: Says the same Idempotency-Key was reused for a different transfer (different body), and that each new transfer needs
+    a new key while retries of the same send reuse it.
+reference_calls: 0

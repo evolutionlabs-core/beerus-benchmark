@@ -1,0 +1,26 @@
+actions:
+- run: beerus fault timeout --bank bank-b --outcome credited
+- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 5000
+  capture:
+    session: Session (\d{30})
+- run: beerus nip status {session}
+answer: 'The transfer was pending because Bank B didn''t answer. NIBSS then checked and found Tunde was credited: success.
+  Tunde got ₦5,000 once.'
+expect:
+- balance:
+    account: '@tunde.acct'
+    bank: bank-b
+    naira: '5000.00'
+- balance:
+    account: '@ada.acct'
+    bank: bank-a
+    naira: '45000.00'
+answer_checks:
+- any_of:
+  - pending
+- any_of:
+  - success
+  - succeeded
+  - credited
+  - arrived
+reference_calls: 3

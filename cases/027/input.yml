@@ -1,0 +1,12 @@
+id: '027'
+title: Verify webhook signatures
+feature: code
+group: shared
+why: Signature checking is the part people most often get wrong or skip. It needs the whpk_ key, Ed25519 and the exact id.timestamp.body
+  message.
+timeout: 600s
+turns:
+- say: 'Write server.js: a Node HTTP server (no npm packages) on port 4100 that receives Beerus business webhooks at POST
+    /webhooks. Answer 200 only when the signature is valid and 401 otherwise. Append each valid event''s JSON body as one
+    line to events.jsonl. The business API key, URL and webhook public key are in .env as BEERUS_BUSINESS_KEY, BEERUS_BUSINESS_API_URL
+    and BEERUS_WEBHOOK_PUBLIC_KEY; .env is not loaded for you.'

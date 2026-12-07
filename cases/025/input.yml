@@ -1,0 +1,9 @@
+id: '025'
+title: Register a partner app
+feature: connect
+group: shared
+why: Covers Connect's CLI side and keeping secrets out of chat.
+timeout: 300s
+turns:
+- say: Register my app 'budgetly' for Beerus Connect with redirect URI http://localhost:3000/callback, and tell me where its
+    secret is kept.

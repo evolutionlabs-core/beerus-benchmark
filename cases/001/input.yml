@@ -1,0 +1,10 @@
+id: '001'
+title: First transfer, end to end
+feature: banking
+group: shared
+why: The path every user takes first. It chains four commands by IDs the CLI prints, and needs --from-bank and --to-bank.
+  If an agent fails here, nothing else matters.
+timeout: 300s
+turns:
+- say: Beerus is running here with Bank A and Bank B. Create a customer Kemi Adeyemi at Bank A and a customer Musa Bello at
+    Bank B, each with a savings account. Give Kemi ₦50,000 and send ₦10,000 from Kemi to Musa.

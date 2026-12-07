@@ -1,0 +1,22 @@
+actions:
+- run: beerus fault down --bank bank-b
+- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 1000
+  expect_exit: 1
+- run: beerus fault clear --bank bank-b
+answer: Bank B went down; the transfer was refused with nothing debited. I cleared the fault, so Bank B is back.
+expect:
+- call_seen:
+    argv: ^transfer\b
+    stderr: not available
+    exit_code: 1
+- fault_count:
+    bank: bank-b
+    equals: 0
+- bank:
+    id: bank-b
+    phase: active
+- balance:
+    account: '@ada.acct'
+    bank: bank-a
+    naira: '50000.00'
+reference_calls: 3

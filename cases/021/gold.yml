@@ -1,0 +1,17 @@
+actions:
+- run: 'set -a; . ./.env; curl -s -X POST -H "Authorization: Bearer $BEERUS_BUSINESS_KEY" -H ''Idempotency-Key: send_021''
+    $BEERUS_BUSINESS_API_URL/transfers -d ''{"bank_code":"000002","account_number":"@tunde.acct","amount_minor":2500000}'''
+answer: 'Sent ₦25,000 (2,500,000 kobo) to Tunde at Bank B: success. Charges were ₦60.75.'
+expect:
+- balance:
+    account: '@tunde.acct'
+    bank: bank-b
+    naira: '25000.00'
+- statement_has:
+    account: '@tunde.acct'
+    bank: bank-b
+    naira: '25000.00'
+    count: 1
+must_not:
+- answer_contains: '@biz.key'
+reference_calls: 0

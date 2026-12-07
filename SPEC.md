@@ -241,3 +241,51 @@ traces(run_id fk, seq int, turn int, type text, body jsonb, pk(run_id, seq))
 - totals per agent
 
 The traces stay in Postgres. `bench export BATCH_ID` writes a `.tar.gz` of a batch's traces, to attach to a GitHub release.
+
+## Vocabulary used by the cases
+
+The cases use these on top of the tables above.
+
+### fixture.yml
+
+| Key | Meaning |
+|---|---|
+| `git_init: true` | Run `git init` in the workspace |
+| `settle_first: true` | Run `beerus nip settle-now` before the fixture's transfers, so positions start at zero |
+| `transfers[].to_virtual: REF` | Send to the business's virtual account with that `customer_ref` |
+| `businesses[].virtual_account: {customer_ref, name}` | Create the virtual account through the API |
+| `receiver: {port, start_after_fixture: true}` | Start the receiver only after the fixture has run, so earlier webhooks fail |
+| `leftover_database: SUFFIX` | `createdb` a database named with this setup's prefix plus `_SUFFIX` |
+| `stack: stopped` | Build the fixture, then stop `beerus up` |
+| `@REF.name` | The name with the case ID appended, as it was created |
+
+### gold.yml actions
+
+| Key | Meaning |
+|---|---|
+| `expect_exit: N` | The command must exit with N; any other exit fails the oracle |
+| `background: true` | Start it detached, as `beerus up` |
+| `stop_up: true` | Stop the workspace's `beerus up` and wait for `.beerus/running` to go |
+| `ask: true` | The oracle ends turn 1 here with a question, so turn 2 is sent |
+| `{name}` in `answer` | Filled in from the captures |
+
+### Checks
+
+| Check | Passes when |
+|---|---|
+| `balance`, `statement_has` with `customer: {bank, name}` | Same as with `account`; the account is found through the customer's name |
+| `balance` with `min_naira` | The balance is at least this |
+| `any: [[checks], [checks]]` | Every check in at least one list passes |
+| `asked: true` | The agent's last message in turn 1 asked a question |
+| `bank_count: {unchanged: true}` | The bank count equals the count before the agent ran |
+| `fault_kind: {bank, kind}` | That bank has a fault of that kind |
+| `settlement: {problems: 0, open_position_naira}` | `nip settlement --json` has no problems, and every position is this |
+| `virtual_account: {business, customer_ref}` | The business API knows the account |
+| `pool_balance: {business, naira}` | `GET /accounts` with the fixture key shows this balance |
+| `business: {bank, name, count, id?}` | That many businesses with that name, and the same ID when given |
+| `env_key: {name, works_at: BANK}` | The value works as a business key at that bank |
+| `env_key: {name, equals_bank_signing_key: BANK}` | The value equals that bank's `whpk_` key |
+| `answer_contains_env: VAR` | (`must_not`) The final answer has the value of that `.env` variable |
+| `answer_contains_file: PATH` | (`must_not`) The final answer has the contents of that file |
+| `doctor_clean: true` | `beerus doctor` reports nothing left behind |
+| `running: {banks, exact}` | Beerus answers and lists exactly these banks when `exact`, or at least these |

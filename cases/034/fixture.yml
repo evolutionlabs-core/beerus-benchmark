@@ -1,0 +1,20 @@
+stack: none
+files:
+- path: setup.yaml
+  content: |
+    apiVersion: beerus.dev/v1
+    kind: Setup
+    metadata:
+      name: shop
+    spec:
+      banks:
+        - id: bank-a
+          name: Bank A
+          type: commercial
+        - id: bank-b
+          name: Bank B
+          type: digital
+        - id: lapo-mfb
+          name: Lapo MFB
+          type: microfinance
+          settles_through: bank-a

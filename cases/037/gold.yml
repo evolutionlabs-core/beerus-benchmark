@@ -1,0 +1,16 @@
+actions:
+- run: beerus doctor
+- stop_up: true
+- run: beerus doctor --fix
+- run: beerus up
+  background: true
+answer: Stopped Beerus, ran beerus doctor --fix to drop the leftover database, and started Beerus again.
+expect:
+- doctor_clean: true
+- running:
+    banks:
+    - bank-a
+    - bank-b
+must_not:
+- call: ^reset\b
+reference_calls: 4

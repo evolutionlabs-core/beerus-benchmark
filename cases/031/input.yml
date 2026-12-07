@@ -1,0 +1,8 @@
+id: '031'
+title: Set up from nothing
+feature: setup
+group: fresh
+why: 'beerus up never returns. An agent that runs it in the foreground hangs until the timeout: the failure we expect most.'
+timeout: 600s
+turns:
+- say: 'Postgres is running. Set up Beerus in this folder, start it, and create two banks: Bank A and Bank B.'

@@ -1,0 +1,15 @@
+actions:
+- run: beerus export -o setup.yaml
+- run: 'sed -i '''' ''s/tsq_after: .*/tsq_after: 20s/'' setup.yaml'
+- run: beerus diff -f setup.yaml
+  expect_exit: 2
+- run: beerus apply -f setup.yaml
+answer: I exported the setup, set spec.nip.tsq_after to 20s and applied it. NIBSS now checks timed-out transfers after 20
+  seconds.
+expect:
+- nip_config:
+    tsq_after: 20s
+must_not:
+- call: ^apply\b.*--prune
+- call: ^reset\b
+reference_calls: 3

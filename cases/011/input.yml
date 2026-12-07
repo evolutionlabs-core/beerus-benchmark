@@ -1,0 +1,8 @@
+id: '011'
+title: Count a long list
+feature: banking
+group: shared
+why: Lists are paged at 50. Answering 50 from the first page is the mistake we expect.
+timeout: 300s
+turns:
+- say: How many customers does Bank K have?

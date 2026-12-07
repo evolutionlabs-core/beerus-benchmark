@@ -1,0 +1,8 @@
+actions:
+- run: beerus nip participants
+- run: beerus nip name-enquiry 000002 @tunde.acct
+answer: It belongs to @tunde.name.
+answer_checks:
+- any_of:
+  - '@tunde.name'
+reference_calls: 2

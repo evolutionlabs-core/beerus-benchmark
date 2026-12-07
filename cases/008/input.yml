@@ -1,0 +1,8 @@
+id: 008
+title: Look up a name
+feature: banking
+group: shared
+why: name-enquiry takes the NIP code, not the bank ID; the agent must find it with nip participants.
+timeout: 300s
+turns:
+- say: Whose account is @tunde.acct at Bank B?
