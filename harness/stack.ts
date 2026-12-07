@@ -185,8 +185,9 @@ export class Stack {
       if (groupAlive(pid)) killGroup(pid, "SIGKILL");
     }
     await waitFor("beerus processes to exit", 20000, async () => (pids.some((p) => alive(p)) ? undefined : true), 200).catch(() => undefined);
+    if (!includeOwn) return;
     await killRangeStragglers();
-    if (includeOwn) this.upPid = undefined;
+    this.upPid = undefined;
   }
 
   async reset(): Promise<void> {
