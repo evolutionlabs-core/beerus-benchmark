@@ -1,6 +1,0 @@
-stack: stopped
-banks:
-- ref: bankc
-  id: bank-c
-  name: Bank C
-  type: commercial

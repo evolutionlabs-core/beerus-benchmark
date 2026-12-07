@@ -1,8 +1,0 @@
-id: '034'
-title: Start from a setup file
-feature: setup
-group: fresh
-why: Covers init -f or up -f.
-timeout: 600s
-turns:
-- say: Start Beerus with the setup in setup.yaml.

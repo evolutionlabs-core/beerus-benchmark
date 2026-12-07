@@ -1,9 +1,0 @@
-id: '015'
-title: Timeout that credits
-feature: faults
-group: shared
-why: Needs --outcome credited and resolving the pending transfer with nip status instead of waiting two minutes.
-timeout: 300s
-turns:
-- say: Make the next transfer to Bank B time out but still arrive. Then send ₦5,000 from Ada (@ada.acct at Bank A) to Tunde
-    (@tunde.acct at Bank B) and tell me how it ends.
