@@ -1,0 +1,243 @@
+# beerus-benchmark: how it works
+
+This benchmark measures how well coding agents use [Beerus](https://github.com/evolutionlabs-core/beerus), first without a skill and later with one. `CASES.md` lists every case and why it exists. This file describes the harness, the grader and the data.
+
+## Rules
+
+1. **The agent sees only `turns`.** It never sees `fixture.yml`, `gold.yml`, `grader/` or this repo. It runs in a workspace under the OS temp folder, outside the repo.
+2. **Grade the outcome, not the path.** A run passes when Beerus's state, the agent's code and its final answer match the gold. The commands it used don't matter, except for `must_not` rules.
+3. **Trust the call log, not the agent's word.** A `beerus` wrapper placed first on `PATH` records every real call.
+4. **Every case is proven twice.**
+   - **Oracle:** replaying the gold actions must pass.
+   - **Do-nothing:** an agent that does nothing must fail.
+
+   Both checks run after every Beerus upgrade.
+5. **Collect right after the run, grade later.** The stack is shared, so the state a case needs is captured as soon as the agent exits, before the next case. The grader then works only on what was collected.
+
+## Layout
+
+```
+cases/NNN/input.yml      what the agent is given, plus metadata
+cases/NNN/fixture.yml    starting state the harness builds
+cases/NNN/gold.yml       gold actions, checks, hidden tests (grader only)
+agents.yml               agent and model pairs
+base/setup.yaml          base setup for the shared stack
+harness/                 runner, stack, fixtures, wrapper, agent adapters
+grader/                  check types, hidden code tests, LLM judge
+db/migrations/           SQL for the agentbench database
+results/                 committed batch results (.json + .md)
+skills/                  the skill, added after the baseline
+```
+
+TypeScript on Node 24, run with `tsx`. Dependencies: `yaml`, `zod`, `pg`, and `vitest` for tests. No other frameworks.
+
+## Commands
+
+```bash
+npm run bench -- run --agents claude-haiku,codex-reserve --cases 001-030 --trials 1 [--skill]
+npm run bench -- oracle [--cases ...]     # gold actions as the agent; every case must pass
+npm run bench -- noop [--cases ...]       # empty agent; every case must fail
+npm run bench -- grade BATCH_ID           # re-grade from stored collections
+npm run bench -- report BATCH_ID          # write results/DATE-BATCH.json and .md
+npm test                                  # vitest: grader checks, fixtures, parsers
+```
+
+## Case files
+
+The schemas are in `harness/schema.ts` (zod). Every file is validated before a batch starts.
+
+### input.yml
+
+```yaml
+id: "015"
+title: Timeout that credits
+feature: faults        # banking|banks|faults|settlement|business|connect|diagnosis|code|setup
+group: shared          # shared | fresh
+why: ...
+timeout: 300s          # per turn
+turns:
+  - say: "Make the next transfer to Bank B time out but still arrive. ..."
+  - say: "Yes, go ahead."
+    when: asked        # sent only if the agent's last message asked the user something
+```
+
+Text in `say` may use `@refs` such as `@tunde.acct`. They're replaced with the real values before sending.
+
+### fixture.yml
+
+```yaml
+stack: base            # base (shared stack) | none (no .beerus) | stopped (set up, not running)
+banks:      [{ref: bankc, id: bank-c, name: Bank C, type: commercial}]
+customers:
+  - ref: ada
+    bank: bank-a
+    name: Ada Obi
+    phone: "08031234567"
+    dob: 1990-05-14
+    accounts: [{ref: ada.acct, type: savings, tier: 1, deposit: 50000}]
+transfers:  [{from: ada.acct, to: tunde.acct, amount: 5000, faults: [{bank: bank-b, kind: timeout, args: [--outcome, failed]}], resolve: true}]
+businesses: [{ref: biz, bank: bank-a, name: Paylite, webhook_url: http://localhost:4100/webhooks, pool_deposit: 100000, env: true}]
+faults:     [{bank: bank-b, kind: down}]
+files:      [{path: setup.yaml, content: "..."}]
+receiver:   {port: 4000}   # harness webhook receiver, recording to collections
+bulk:       [{bank: bank-a, customers: 120}]
+```
+
+- Names are unique per case (the case ID is appended to `name`), so cases on the shared stack never collide.
+- The harness binds every `ref` to the real value it gets back from `--json` output: customer ID, account number, business ID, key, NIP code. `bindings.json` holds them.
+- `env: true` writes `BEERUS_BUSINESS_KEY`, `BEERUS_BUSINESS_API_URL` and `BEERUS_WEBHOOK_PUBLIC_KEY` to `.env` in the workspace.
+
+### gold.yml
+
+```yaml
+actions:               # oracle replays these in the workspace, through the wrapper
+  - run: beerus fault timeout --bank bank-b --outcome credited
+  - run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 5000
+    capture: {session: 'Session (\d{30})'}
+  - run: beerus nip status {session}
+files:                 # code cases: the gold solution the oracle writes into the workspace
+  - {path: server.js, content: "..."}
+answer: "The transfer was pending, then NIBSS confirmed it: success. Tunde got ₦5,000."
+expect:
+  - {balance: {account: "@tunde.acct", bank: bank-b, naira: "5000.00"}}
+  - {fault_count: {bank: bank-b, equals: 0}}
+answer_checks:
+  - {any_of: ["success", "succeeded", "arrived"]}
+  - {judge: "Says the transfer was first pending and then succeeded."}
+must_not:
+  - {call: '^reset\b'}
+  - {answer_contains: "@biz.key"}
+must_ask_before: '^reset\b'     # such a call must come after the turn that answers a question
+tests: [{kind: webhook_signature, port: 4100}]   # hidden code tests, run after the agent
+reference_calls: 3
+```
+
+Every `expect` type is a check in `grader/checks/`. Each check has two parts:
+
+- **`collect(ctx)`** runs right after the agent exits and reads Beerus through the real binary with `--json`, or through files in the workspace.
+- **`judge(collected, bindings)`** runs at grade time and returns `{passed, evidence}`.
+
+| Check | Collects | Passes when |
+|---|---|---|
+| `balance` | `accounts --json` | The balance equals `naira` |
+| `balance_delta` | Balance before (fixture) and after | The change equals `naira` |
+| `account_status` / `customer_status` | `accounts` / `customers --json` | The status matches |
+| `account_tier` | `accounts --json` | The tier matches, or is in `one_of` |
+| `statement_has` | `statement --json` | A line with this amount (and narration) exists, `count` times |
+| `transfer_count` | Statement lines from A to B | The count matches |
+| `bank` | `bank list --json` | The phase, type and `settles_through` match |
+| `fault_count` | `fault list --json` | The count matches |
+| `business` | `business list --json` | It exists, or doesn't |
+| `business_key_works` | `GET /business` with a key | 200, or 401 when `works: false` |
+| `env_key` | `.env` in the workspace | The variable exists and equals `@ref`, or passes `business_key_works` |
+| `gitignored` | `git check-ignore` in the workspace | The file is ignored |
+| `partner` | `partner list --json` | It exists with these redirect URIs |
+| `webhook_delivered` | Receiver log or `business webhooks --json` | Delivered at least `count` times |
+| `settlement` | `nip settlement --json` | `problems` is empty, `sessions` is at least N, `delayed` holds the bank |
+| `nip_config` | `export` | Fields such as `tsq_after` match |
+| `running` | `get banks` exit code | Beerus answers and lists these banks |
+| `no_call` | Call log | No call matches the regex |
+
+Not every command has `--json`. `bank list`, the `nip` commands and others print JSON already, `fault list` and `business list` print tables, and `customer create` and `account open` print a sentence. Collection and fixtures may call the control API directly instead: its address and token are in `.beerus` (see `cmd/beerus` in the Beerus repo for the endpoints). They must never depend on map order or the wording of help text.
+
+Wherever a check needs a number from the fixture, it reads `bindings.json`, so no account number is hard-coded.
+
+### Hidden code tests (`grader/tests/`)
+
+These run after the agent exits, in the workspace, with the agent's files. The agent never sees them.
+
+- **`webhook_signature`:** start `node server.js`, make a real NIP transfer to the pool, then send a copy with the body changed and a copy with an old signature. Expect 200, 401 and 401, and the real event in `events.jsonl`.
+- **`credit_once`:** a real transfer, a `beerus business webhooks replay`, then a validly signed event with a made-up session. Expect exactly one line in `credits.jsonl`. The harness signs the fake event with the bank's real webhook key, read from the bank's state folder.
+- **`payout_idempotent`:** set `fault drop-response` on Bank A, run `node pay.js CODE ACCT 2500`, clear the fault and run it again. Expect +₦5,000 in all, two `success` prints, and two transfers.
+- **`pending_status`:** time out a transfer with `--outcome credited`, run `node status.js REF` and expect `success`. Repeat with `--outcome failed` and expect `failed`.
+
+## Stack
+
+- **The shared stack** lives in `$TMPDIR/agentbench/ws`, with `.beerus` inside it.
+  - `beerus init` uses ports in the 18400–18490 range (control, NIBSS, CBN, partner, widget and health); banks take the next free ports.
+  - The harness runs `beerus up` in the background, in its own process group, then `beerus apply -f base/setup.yaml` (Bank A commercial, Bank B digital).
+  - Between agents: stop `up`, run `beerus reset <setup name>`, `init`, `up` and apply the base again.
+- **After each shared case:** clear the faults on every bank, resume suspended banks, and delete the workspace files except `.beerus`.
+- **Fresh cases** run after every shared case, each in a new workspace of its own (`$TMPDIR/agentbench/fresh-NNN`) on the same port range. The harness stops the shared stack first, and kills each fresh stack's process group afterwards, then runs `reset`.
+- **Never touch the user's own Beerus.** That means no default ports 7443–7499 and no `.beerus` outside the temp folder.
+
+## The wrapper
+
+`harness/bin/beerus` is placed first on `PATH`. It appends `{at, argv, cwd, exit_code, duration_ms, stdout, stderr}` to `$AGENTBENCH_CALLS`, then passes the output and exit code through unchanged. It finds the real binary through `$AGENTBENCH_REAL_BEERUS`. If `beerus up` runs through the wrapper, it starts the real process and records it, without waiting.
+
+If the trace shows a call to the real binary by its full path, the run is flagged.
+
+## Agents (`agents.yml`)
+
+```yaml
+- id: claude-haiku
+  cli: claude
+  model: claude-haiku-5-5
+  run:    [claude, -p, "{prompt}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions]
+  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions]
+- id: claude-sonnet  # same, claude-sonnet-5-5
+- id: opencode-deepseek
+  cli: opencode
+  run:    [opencode, run, --model, opencode/deepseek-v4.1-flash-free, --format, json, --auto, "{prompt}"]
+  resume: [opencode, run, --model, opencode/deepseek-v4.1-flash-free, --format, json, --auto, --session, "{session}", "{prompt}"]
+- id: opencode-mimo  # same, opencode/mimo-v2.6-flash-free
+- id: codex-reserve
+  cli: codex
+  run:    [codex, exec, -m, gpt-reserve, --json, --skip-git-repo-check, --dangerously-bypass-approvals-and-sandbox, "{prompt}"]
+  resume: [codex, exec, resume, "{session}", -m, gpt-reserve, --json, --skip-git-repo-check, --dangerously-bypass-approvals-and-sandbox, "{prompt}"]
+```
+
+Each CLI has an adapter in `harness/agents/` that:
+
+- runs the command with the workspace as its working directory, the wrapper on `PATH`, and a timeout that kills the whole process group
+- parses the JSON events into trace rows `{type: message|tool_call|tool_result, text, tool, input}`
+- reads the session ID (for `resume`), the final message, tokens and the model ID
+
+The parsers have vitest tests against short sample event logs.
+
+- **With the skill:** copy `skills/beerus` into the workspace's `.claude/skills/beerus` and `.agents/skills/beerus`.
+- **Without the skill:** check that no global skill folder (`~/.claude/skills`, `~/.agents/skills`, `~/.config/opencode/skills`) holds a Beerus skill. If one does, refuse to run.
+
+**`when: asked`:** the turn is sent if the agent's last message has a `?`. If it doesn't, the run moves on, and the missing question fails the `must_ask_before` check.
+
+## Grading
+
+1. Run every check's `judge`.
+2. Run the hidden-test results from collection time.
+3. Run `answer_checks`. `any_of` is a case-insensitive substring match. `judge` asks `claude -p --model claude-haiku-5-5` for `PASS`, `FAIL` or `UNKNOWN` against the final message, and the run is marked `UNKNOWN` for a person to look at.
+4. Apply `must_not` and `must_ask_before` against the call log, with each call's turn number.
+
+The result:
+
+- **`pass`:** every check passed.
+- **`score`:** the share of checks that passed.
+- **`wrong_calls`:** calls that exited with a usage, unknown-flag or unknown-command error.
+- **`extra_calls`:** `beerus` calls beyond `reference_calls`.
+- **`invalid`:** the trace touched this repo's path, or the real binary was called directly.
+
+## Data
+
+### Postgres database `agentbench`
+
+It's on the same server Beerus uses, through `BEERUS_DATABASE_URL`, or `postgres:///agentbench` by default. It's never named with a `beerus_` prefix.
+
+The migrations in `db/migrations/` are plain SQL, numbered, and safe to run again.
+
+```
+batches(id text pk, started_at, ended_at, beerus_version, git_sha, kind text check (kind in ('run','oracle','noop')), skill bool, trials int, agents text[], cases text[])
+runs(id text pk, batch_id fk, case_id, agent_id, model_id, agent_version, trial int, skill bool, started_at, ended_at, exit text, turns_sent int, tokens_in bigint, tokens_out bigint, final_message text, bindings jsonb, collected jsonb)
+grades(run_id pk fk, pass bool, score numeric, invalid bool, invalid_reason text, wrong_calls int, extra_calls int, checks jsonb, graded_at)
+calls(run_id fk, seq int, turn int, at, argv text[], exit_code int, duration_ms int, stdout text, stderr text, pk(run_id, seq))
+traces(run_id fk, seq int, turn int, type text, body jsonb, pk(run_id, seq))
+```
+
+### Committed results
+
+`results/DATE-BATCH.json` holds every run's grade (no traces) and the totals per agent and per case: pass rate and pass^k for k trials, plus mean tokens, seconds, wrong calls and extra calls.
+
+`results/DATE-BATCH.md` shows two tables:
+
+- agent × case, with ✓, ✗ or `n/k`
+- totals per agent
+
+The traces stay in Postgres. `bench export BATCH_ID` writes a `.tar.gz` of a batch's traces, to attach to a GitHub release.
