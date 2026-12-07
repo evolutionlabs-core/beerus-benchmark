@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +12,7 @@ export const agentsFile = path.join(repoRoot, "agents.yml");
 export const defaultCasesDir = path.join(repoRoot, "cases");
 export const migrationsDir = path.join(repoRoot, "db", "migrations");
 
-export const benchTmp = path.join(os.tmpdir(), "agentbench");
+export const benchTmp = path.join(fs.realpathSync(os.tmpdir()), "agentbench");
 export const sharedWorkspace = path.join(benchTmp, "ws");
 export const runsRoot = path.join(benchTmp, "runs");
 
