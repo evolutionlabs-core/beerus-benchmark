@@ -45,8 +45,6 @@ export function initPortFlags(): string[] {
 }
 
 export function realBeerus(): string {
-  const fromEnv = process.env.AGENTBENCH_REAL_BEERUS;
-  if (fromEnv) return fromEnv;
   const found = execFileSync("which", ["-a", "beerus"], { encoding: "utf8" })
     .split("\n")
     .map((p) => p.trim())
@@ -57,7 +55,7 @@ export function realBeerus(): string {
 }
 
 export function databaseUrl(): string {
-  return process.env.AGENTBENCH_DATABASE_URL ?? process.env.BEERUS_DATABASE_URL ?? "postgres:///agentbench";
+  return process.env.AGENTBENCH_DATABASE_URL ?? "postgres:///agentbench";
 }
 
 export function adminDatabaseUrl(): string {

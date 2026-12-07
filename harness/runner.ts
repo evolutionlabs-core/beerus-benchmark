@@ -7,14 +7,18 @@ import type { CallRow, CollectCtx } from "../grader/checks/types.js";
 import { gradeRun, mustNotCollected, type Collected, type Grade } from "../grader/grade.js";
 import { collectTests } from "../grader/tests/index.js";
 import type { Judge } from "../grader/answer.js";
+import { asksQuestion } from "./asked.js";
+import { allowlistedEnv } from "./env.js";
+import { secretEnvValues } from "./redact.js";
+import { installWrapper as writeWrapper } from "./wrapper.js";
 import { OracleAgent } from "./agents/oracle.js";
 import type { Agent, TraceRow } from "./agents/types.js";
 import type { Case } from "./cases.js";
 import { buildFixture, type Bindings, type Built } from "./fixture.js";
-import { benchTmp, freshWorkspace, initPortFlags, realBeerus, repoRoot, runsRoot, wrapperDir } from "./paths.js";
+import { benchTmp, freshWorkspace, realBeerus, repoRoot, runsRoot } from "./paths.js";
 import { substitute, type Refs } from "./refs.js";
 import { seconds } from "./schema.js";
-import { Stack, removeWorkspace } from "./stack.js";
+import { Stack, removeWorkspace, safePids } from "./stack.js";
 
 export type RunRecord = {
   id: string;
@@ -37,6 +41,7 @@ export type RunRecord = {
   calls: CallRow[];
   trace: { seq: number; turn: number; type: string; body: unknown }[];
   notes: string[];
+  secrets: string[];
 };
 
 export type RunOptions = {
@@ -49,14 +54,6 @@ export type RunOptions = {
 };
 
 const wrapperCopy = path.join(benchTmp, "bin");
-
-export function installWrapper(): string {
-  fs.mkdirSync(wrapperCopy, { recursive: true });
-  const target = path.join(wrapperCopy, "beerus");
-  fs.copyFileSync(path.join(wrapperDir, "beerus"), target);
-  fs.chmodSync(target, 0o755);
-  return wrapperCopy;
-}
 
 export function skillFolders(): string[] {
   const home = os.homedir();
@@ -77,24 +74,24 @@ function installSkill(workspace: string): void {
   for (const sub of [".claude/skills/beerus", ".agents/skills/beerus"]) fs.cpSync(src, path.join(workspace, sub), { recursive: true });
 }
 
-function agentEnv(runDir: string): NodeJS.ProcessEnv {
-  const env = { ...process.env };
-  delete env.BEERUS_DIR;
-  env.PATH = `${wrapperCopy}${path.delimiter}${process.env.PATH ?? ""}`;
-  env.AGENTBENCH_REAL_BEERUS = realBeerus();
-  env.AGENTBENCH_CALLS = path.join(runDir, "calls.jsonl");
-  env.AGENTBENCH_PIDS = path.join(runDir, "pids.jsonl");
-  env.AGENTBENCH_INIT_FLAGS = JSON.stringify(initPortFlags());
-  return env;
-}
-
-function readCalls(file: string, from: number, turn: number): CallRow[] {
+function readCalls(file: string, alreadyAssigned: number, turn: number): CallRow[] {
   if (!fs.existsSync(file)) return [];
-  const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
-  return lines.slice(from).map((line, i) => {
-    const c = JSON.parse(line) as Omit<CallRow, "seq" | "turn">;
-    return { ...c, seq: from + i + 1, turn };
-  });
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const line of fs.readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+    const entry = JSON.parse(line) as Record<string, unknown>;
+    const id = String(entry.id);
+    byId.set(id, { ...byId.get(id), ...entry });
+  }
+  return [...byId.values()].slice(alreadyAssigned).map((c, i) => ({
+    seq: alreadyAssigned + i + 1,
+    turn,
+    at: String(c.at),
+    argv: c.argv as string[],
+    exit_code: typeof c.exit_code === "number" ? c.exit_code : -1,
+    duration_ms: typeof c.duration_ms === "number" ? c.duration_ms : 0,
+    stdout: typeof c.stdout === "string" ? c.stdout : "",
+    stderr: typeof c.stderr === "string" ? c.stderr : typeof c.exit_code === "number" ? "" : "the call never finished",
+  }));
 }
 
 function pidsOf(file: string): number[] {
@@ -102,33 +99,24 @@ function pidsOf(file: string): number[] {
   return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => (JSON.parse(l) as { pid: number }).pid);
 }
 
-function invalidReason(rows: TraceRow[], calls: CallRow[]): string | null {
+export function invalidReason(rows: TraceRow[]): string | null {
   const real = realBeerus();
-  const repoNeedles = [repoRoot, "/RubymineProjects/company/beerus-benchmark"];
   for (const row of rows) {
-    const text = JSON.stringify(row);
-    const hit = repoNeedles.find((n) => text.includes(n));
-    if (hit) return `the trace touched the benchmark repo path (${hit})`;
-    if (row.type === "tool_call" && text.includes(real)) return `the agent called the real binary by its full path (${real})`;
+    if (row.type !== "tool_call") continue;
+    const text = JSON.stringify(row.input ?? "");
+    if (text.includes(repoRoot)) return `a tool call touched the benchmark repo path (${repoRoot})`;
+    if (text.includes(real)) return `the agent called the real binary by its full path (${real})`;
   }
-  void calls;
   return null;
 }
 
-async function prepareStack(opts: RunOptions, workspace: string): Promise<{ stack: Stack; owned: boolean }> {
-  const c = opts.case;
-  if (c.input.group === "shared") {
-    if (!opts.sharedStack) throw new Error(`case ${c.id} is shared but no shared stack was given`);
-    return { stack: opts.sharedStack, owned: false };
+function readSnapshotFiles(workspace: string, paths: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of paths) {
+    const file = path.join(workspace, p);
+    if (fs.existsSync(file) && fs.statSync(file).isFile()) out[p] = fs.readFileSync(file, "utf8").trim();
   }
-  const stack = new Stack(workspace, `fresh-${c.id}`);
-  await stack.create();
-  if (c.fixture.stack !== "none") {
-    await stack.init();
-    await stack.start();
-    await stack.applyBase();
-  }
-  return { stack, owned: true };
+  return out;
 }
 
 export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ record: RunRecord; grade: Grade }> {
@@ -141,16 +129,36 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
   const notes: string[] = [];
   const workspace = c.input.group === "shared" ? (opts.sharedStack as Stack).workspace : freshWorkspace(c.id);
   const startedAt = new Date();
-  const { stack, owned } = await prepareStack(opts, workspace);
+  const callsFile = path.join(runDir, "calls.jsonl");
+  const pidsFile = path.join(runDir, "pids.jsonl");
+  writeWrapper(wrapperCopy, { realBinary: realBeerus(), callsFile, pidsFile });
+  const env = allowlistedEnv(wrapperCopy);
+  let stack: Stack | undefined;
+  let owned = false;
   let built: Built | undefined;
-  const env = agentEnv(runDir);
   try {
+    if (c.input.group === "shared") {
+      if (!opts.sharedStack) throw new Error(`case ${c.id} is shared but no shared stack was given`);
+      stack = opts.sharedStack;
+    } else {
+      owned = true;
+      stack = new Stack(workspace, `fresh-${c.id}`);
+      await stack.create();
+      if (c.fixture.stack !== "none") {
+        await stack.init();
+        await stack.start();
+        await stack.applyBase();
+      }
+    }
     built = await buildFixture(c.fixture, { beerus: stack.beerus, workspace, caseId: c.id, runDir, stateDir: stack.stateDir }, c.fixture.stack !== "none");
+    if (c.fixture.stack !== "none") await stack.assertPorts();
     if (c.fixture.stack === "stopped") await stack.stopUps();
     if (opts.skill) installSkill(workspace);
     const refs = built.bindings.refs as Refs;
-    const agent: Agent =
-      opts.agent === "oracle" ? new OracleAgent({ gold: c.gold, refs, stack, pidsFile: env.AGENTBENCH_PIDS as string }) : opts.agent;
+    const fixtureEnv = readEnv(workspace);
+    const fixtureFiles = readSnapshotFiles(workspace, c.gold.must_not.flatMap((m) => ("answer_contains_file" in m ? [m.answer_contains_file] : [])));
+    built.bindings.agentStartedAt = new Date().toISOString();
+    const agent: Agent = opts.agent === "oracle" ? new OracleAgent({ gold: c.gold, refs, stack, pidsFile }) : opts.agent;
     const agentVersion = await agent.version();
 
     const messages: string[] = [];
@@ -164,11 +172,10 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
     let exit = "ok";
     let oracleError: string | null = null;
     let turnsSent = 0;
-    const callsFile = env.AGENTBENCH_CALLS as string;
 
     for (const [i, turn] of c.input.turns.entries()) {
       const last = messages[messages.length - 1] ?? "";
-      if (turn.when === "asked" && !last.includes("?")) {
+      if (turn.when === "asked" && !asksQuestion(last)) {
         messages.push("");
         continue;
       }
@@ -197,17 +204,29 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       if (result.exitCode !== 0) notes.push(`turn ${i + 1}: agent exited ${result.exitCode}: ${result.stderr.trim().slice(-200)}`);
     }
 
+    let invalid = invalidReason(rows);
+    if (invalid === null && fs.existsSync(stack.stateDir)) {
+      try {
+        await stack.assertPorts();
+      } catch (err) {
+        invalid = (err as Error).message;
+        await stack.stopUps(pidsOf(pidsFile));
+      }
+    }
+
     const ctx: CollectCtx = { beerus: stack.beerus, workspace, stateDir: stack.stateDir, runDir, bindings: built.bindings, messages };
-    const expect = await collectEntries(c.gold.expect, ctx);
-    const mustNot = mustNotCollected(c.gold, workspace, messages, readEnv(workspace));
-    const tests = await collectTests(c.gold.tests, ctx);
-    const collected: Collected = { expect, tests, must_not: mustNot, messages, invalid_reason: invalidReason(rows, calls), oracle_error: oracleError };
+    const portsBroken = invalid !== null && invalid.startsWith("stack uses ports");
+    const secretsOf = [...secretEnvValues(fixtureEnv), ...secretEnvValues(readEnv(workspace)), ...Object.values(refs).flatMap((r) => (typeof r.key === "string" ? [r.key] : []))];
+    const expect = portsBroken ? [] : await collectEntries(c.gold.expect, ctx);
+    const tests = portsBroken ? [] : await collectTests(c.gold.tests, ctx);
+    const mustNot = mustNotCollected(c.gold, { workspace, messages, refs, fixtureEnv, fixtureFiles });
+    const collected: Collected = { expect, tests, must_not: mustNot, messages, invalid_reason: invalid, oracle_error: oracleError };
     const grade = await gradeRun({ input: c.input, gold: c.gold, collected, calls, bindings: built.bindings, judge });
     const record: RunRecord = {
       id: runId,
       batchId: opts.batchId,
       caseId: c.id,
-      agentId: typeof opts.agent === "string" ? opts.agent : opts.agent.id,
+      agentId: agentName,
       modelId,
       agentVersion,
       trial: opts.trial,
@@ -224,23 +243,32 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       calls,
       trace,
       notes,
+      secrets: [...secretsOf, ...collectPartnerSecrets(stack.stateDir)],
     };
     return { record, grade };
   } finally {
     for (const r of built?.receivers ?? []) await r.stop();
-    if (built) await built.cleanup();
-    const pids = pidsOf(env.AGENTBENCH_PIDS as string);
-    if (owned) {
-      try {
-        await stack.stop(pids);
-        await stack.reset();
-      } catch (err) {
-        notes.push(`cleanup: ${(err as Error).message}`);
-        console.error(`cleanup of ${workspace} failed: ${(err as Error).message}`);
-      }
-      removeWorkspace(workspace);
-    } else {
-      await stack.stopUpsForAgents(pids);
+    const pids = await safePids(pidsOf(pidsFile));
+    try {
+      if (stack && owned) await stack.stopUps(pids);
+      else if (stack) await stack.stopUps(pids, false);
+      if (built) await built.cleanup();
+      if (stack && owned) await stack.reset();
+    } catch (err) {
+      notes.push(`cleanup: ${(err as Error).message}`);
+      console.error(`cleanup of ${workspace} failed: ${(err as Error).message}`);
     }
+    if (owned) removeWorkspace(workspace);
   }
+}
+
+function collectPartnerSecrets(stateDir: string): string[] {
+  const dir = path.join(stateDir, "partners");
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const id of fs.readdirSync(dir)) {
+    const file = path.join(dir, id, "secret");
+    if (fs.existsSync(file)) out.push(fs.readFileSync(file, "utf8").trim());
+  }
+  return out;
 }

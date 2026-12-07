@@ -18,6 +18,7 @@ export type Bindings = {
   receivers: number[];
   bankCountBefore: number;
   leftoverDatabase?: string;
+  agentStartedAt?: string;
 };
 
 type Listed<T> = { data: T[] };

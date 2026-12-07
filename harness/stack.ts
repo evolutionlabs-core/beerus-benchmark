@@ -25,9 +25,9 @@ export function baseBankIds(): string[] {
 
 const upReadyLine = "Press Ctrl+C to stop.";
 
-type Listener = { pid: number; port: number };
+export type Listener = { pid: number; port: number };
 
-async function listeners(): Promise<Listener[]> {
+export async function listeners(): Promise<Listener[]> {
   const res = await run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]);
   const out: Listener[] = [];
   let pid = 0;
@@ -41,10 +41,20 @@ async function listeners(): Promise<Listener[]> {
   return out;
 }
 
-async function cwdOf(pid: number): Promise<string | undefined> {
+export async function cwdOf(pid: number): Promise<string | undefined> {
   const res = await run("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"]);
   const line = res.stdout.split("\n").find((l) => l.startsWith("n"));
   return line?.slice(1);
+}
+
+export async function safePids(pids: number[]): Promise<number[]> {
+  const out: number[] = [];
+  for (const pid of pids) {
+    if (!Number.isInteger(pid) || pid <= 1) continue;
+    const cwd = await cwdOf(pid);
+    if (cwd !== undefined && insideBench(cwd)) out.push(pid);
+  }
+  return out;
 }
 
 export async function killRangeStragglers(): Promise<number[]> {
@@ -131,14 +141,19 @@ export class Stack {
 
   async assertPorts(): Promise<void> {
     const ports = new Set<number>();
-    for (const b of await this.banks()) {
-      ports.add(b.port);
-      ports.add(b.api_port);
+    const controlFile = path.join(this.stateDir, "control.json");
+    if (fs.existsSync(controlFile)) {
+      const control = JSON.parse(fs.readFileSync(controlFile, "utf8")) as { resources?: { allocated: { port?: number; api_port?: number } }[] };
+      for (const r of control.resources ?? []) {
+        if (r.allocated.port) ports.add(r.allocated.port);
+        if (r.allocated.api_port) ports.add(r.allocated.api_port);
+      }
     }
-    const control = JSON.parse(fs.readFileSync(path.join(this.stateDir, "control.json"), "utf8")) as { resources: { allocated: { port?: number; api_port?: number } }[] };
-    for (const r of control.resources) {
-      if (r.allocated.port) ports.add(r.allocated.port);
-      if (r.allocated.api_port) ports.add(r.allocated.api_port);
+    if (await this.isRunning()) {
+      for (const b of await this.banks()) {
+        ports.add(b.port);
+        ports.add(b.api_port);
+      }
     }
     const out = [...ports].filter((p) => p < portRange.min || p > portRange.max);
     if (out.length > 0) throw new Error(`stack uses ports outside ${portRange.min}-${portRange.max}: ${out.join(", ")}`);
@@ -159,8 +174,10 @@ export class Stack {
     return out;
   }
 
-  async stopUps(extraPids: number[] = []): Promise<void> {
-    const pids = [...new Set([this.upPid, ...extraPids, ...(await this.workspaceUps())].filter((p): p is number => p !== undefined))];
+  async stopUps(extraPids: number[] = [], includeOwn = true): Promise<void> {
+    const own = includeOwn ? [this.upPid, ...(await this.workspaceUps())] : [];
+    const wanted = [...new Set([...own, ...extraPids].filter((p): p is number => p !== undefined))];
+    const pids = await safePids(wanted);
     for (const pid of pids) killGroup(pid, "SIGINT");
     const deadline = Date.now() + 45000;
     while (Date.now() < deadline && pids.some((p) => groupAlive(p))) await sleep(300);
@@ -169,18 +186,7 @@ export class Stack {
     }
     await waitFor("beerus processes to exit", 20000, async () => (pids.some((p) => alive(p)) ? undefined : true), 200).catch(() => undefined);
     await killRangeStragglers();
-    this.upPid = undefined;
-  }
-
-  async stopUpsForAgents(pids: number[]): Promise<void> {
-    for (const pid of pids) killGroup(pid, "SIGINT");
-    const deadline = Date.now() + 30000;
-    while (Date.now() < deadline && pids.some((p) => groupAlive(p))) await sleep(300);
-    for (const pid of pids) if (groupAlive(pid)) killGroup(pid, "SIGKILL");
-  }
-
-  async stop(extraPids: number[] = []): Promise<void> {
-    await this.stopUps(extraPids);
+    if (includeOwn) this.upPid = undefined;
   }
 
   async reset(): Promise<void> {
@@ -191,7 +197,7 @@ export class Stack {
   }
 
   async teardown(extraPids: number[] = []): Promise<void> {
-    await this.stop(extraPids);
+    await this.stopUps(extraPids);
     await this.reset();
     if (insideBench(this.workspace)) removeWorkspace(this.workspace);
   }

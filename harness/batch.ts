@@ -7,7 +7,7 @@ import type { Agent } from "./agents/types.js";
 import type { Case } from "./cases.js";
 import { endBatch, insertBatch, insertRun, upsertGrade } from "./db.js";
 import { realBeerus, repoRoot, sharedWorkspace } from "./paths.js";
-import { executeCase, installWrapper, type RunRecord } from "./runner.js";
+import { executeCase, type RunRecord } from "./runner.js";
 import { Stack } from "./stack.js";
 
 export type Kind = "run" | "oracle" | "noop";
@@ -73,13 +73,13 @@ function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: 
     calls: [],
     trace: [],
     notes: [opts.message],
+    secrets: [],
   };
   const grade: Grade = { pass: false, score: 0, invalid: false, invalid_reason: null, wrong_calls: 0, extra_calls: 0, checks: [{ name: "harness", passed: false, evidence: opts.message }] };
   return { record, grade };
 }
 
 export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | undefined, log: (line: string) => void): Promise<{ id: string; outcomes: Outcome[] }> {
-  installWrapper();
   const id = batchId(plan.kind);
   const agents = agentsFor(plan.kind, plan.agents);
   const names = agents.map((a) => (typeof a === "string" ? a : a.id));
