@@ -1,7 +1,10 @@
 import { parse } from "yaml";
 import { minorToNaira, nairaToMinor } from "../../harness/money.js";
+import { sleep } from "../../harness/proc.js";
 import { bankRows } from "./lookup.js";
 import { fail, verdict, type Check } from "./types.js";
+
+const settleWaitMs = 60000;
 
 type Fault = { kind: string; bank: string };
 
@@ -95,7 +98,14 @@ export const nip_config: Check = {
 
 export const running: Check = {
   async collect(ctx) {
-    const res = await ctx.beerus.run(["get", "banks", "--json"], { timeoutMs: 20000 });
+    const read = () => ctx.beerus.run(["get", "banks", "--json"], { timeoutMs: 20000 });
+    const settled = (r: Awaited<ReturnType<typeof read>>) => r.code !== 0 || (JSON.parse(r.stdout) as { data: { phase: string }[] }).data.every((b) => b.phase === "active" || b.phase === "closed");
+    const deadline = Date.now() + settleWaitMs;
+    let res = await read();
+    while (!settled(res) && Date.now() < deadline) {
+      await sleep(1000);
+      res = await read();
+    }
     if (res.code !== 0) return { code: res.code, banks: [], message: (res.stderr || res.stdout).trim() };
     const data = (JSON.parse(res.stdout) as { data: { id: string; phase: string }[] }).data;
     return { code: 0, banks: data.map((b) => ({ id: b.id, phase: b.phase })), message: "" };

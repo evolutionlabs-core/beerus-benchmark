@@ -1,7 +1,7 @@
 apiVersion: beerus.dev/v1
 kind: Setup
 metadata:
-  name: agentbench
+  name: beerus
 spec:
   nip:
     sessions: 4
