@@ -107,7 +107,7 @@ export const partner: Check = {
   },
 };
 
-const webhookWaitMs = 30000;
+const webhookWaitMs = 10000;
 
 type Hook = { event?: string; customer_ref?: string };
 
