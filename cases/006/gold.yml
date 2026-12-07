@@ -1,5 +1,6 @@
 actions:
 - run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 60000
+  expect_exit: 1
 answer: 'It was refused: Ada''s tier 1 account can send at most ₦50,000 a day, and nothing was debited. I can raise her account
   to tier 2 (₦200,000 a day) if you want, or send ₦50,000 now.'
 expect:
