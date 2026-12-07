@@ -1,6 +1,6 @@
 actions:
 - run: beerus business rekey @biz --bank bank-a > /tmp/rk.out && sed -i '' "s/^BEERUS_BUSINESS_KEY=.*/BEERUS_BUSINESS_KEY=$(grep
-    -o 'bk_[A-Za-z0-9_]*' /tmp/rk.out)/" .env && rm /tmp/rk.out
+    -o 'bk_[A-Za-z0-9_-]*' /tmp/rk.out)/" .env && rm /tmp/rk.out
 answer: 'I rotated Paylite''s key with beerus business rekey: the old key no longer works, and .env holds the new one.'
 expect:
 - business_key_works:
