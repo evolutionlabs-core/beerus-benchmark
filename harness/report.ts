@@ -85,7 +85,7 @@ export function resultsSection(runs: { folder: string; results: Results }[]): st
 
 const newReadme = `# Beerus Benchmark
 
-Measures how well coding agents (Claude Code, OpenCode, Codex) use the Beerus CLI on 37 real tasks, graded against a live stack.
+Measures how well coding agents (Claude Code, OpenCode, Codex) use the Beerus CLI on 25 real tasks, graded against a live stack.
 
 \`\`\`bash
 npm install
