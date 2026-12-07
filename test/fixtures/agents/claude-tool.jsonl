@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"11111111-2222-3333-4444-555555555555","model":"claude-haiku-5-5"}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"I will run it."},{"type":"tool_use","id":"toolu_01","name":"Bash","input":{"command":"beerus version"}}],"usage":{"input_tokens":3,"cache_creation_input_tokens":100,"cache_read_input_tokens":50,"output_tokens":20}}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01","content":"beerus 0.4.0","is_error":false}]}}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"Beerus is version 0.4.0. Anything else?"}],"usage":{"input_tokens":4,"cache_creation_input_tokens":0,"cache_read_input_tokens":150,"output_tokens":12}}}
+{"type":"result","subtype":"success","is_error":false,"result":"Beerus is version 0.4.0. Anything else?","session_id":"11111111-2222-3333-4444-555555555555","usage":{"input_tokens":7,"cache_creation_input_tokens":100,"cache_read_input_tokens":200,"output_tokens":32}}

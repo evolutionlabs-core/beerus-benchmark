@@ -172,6 +172,13 @@ export class Stack {
     this.upPid = undefined;
   }
 
+  async stopUpsForAgents(pids: number[]): Promise<void> {
+    for (const pid of pids) killGroup(pid, "SIGINT");
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline && pids.some((p) => groupAlive(p))) await sleep(300);
+    for (const pid of pids) if (groupAlive(pid)) killGroup(pid, "SIGKILL");
+  }
+
   async stop(extraPids: number[] = []): Promise<void> {
     await this.stopUps(extraPids);
   }

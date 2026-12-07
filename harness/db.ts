@@ -1,0 +1,91 @@
+import fs from "node:fs";
+import path from "node:path";
+import pg from "pg";
+import type { CallRow } from "../grader/checks/types.js";
+import type { Grade } from "../grader/grade.js";
+import { adminDatabaseUrl, databaseUrl, migrationsDir } from "./paths.js";
+import type { RunRecord } from "./runner.js";
+
+export type BatchRow = {
+  id: string;
+  started_at: Date;
+  ended_at: Date | null;
+  beerus_version: string;
+  git_sha: string;
+  kind: "run" | "oracle" | "noop";
+  skill: boolean;
+  trials: number;
+  agents: string[];
+  cases: string[];
+};
+
+export function databaseName(url: string): string {
+  const name = new URL(url).pathname.replace(/^\//, "");
+  if (!/^[a-z0-9_]+$/.test(name)) throw new Error(`database name ${JSON.stringify(name)} is not a plain lower-case name`);
+  return name;
+}
+
+export async function ensureDatabase(): Promise<void> {
+  const target = databaseName(databaseUrl());
+  const admin = new pg.Client({ connectionString: adminDatabaseUrl() });
+  await admin.connect();
+  try {
+    const found = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [target]);
+    if (found.rowCount === 0) await admin.query(`CREATE DATABASE ${target}`);
+  } finally {
+    await admin.end();
+  }
+}
+
+export async function migrate(client: pg.Client): Promise<string[]> {
+  const files = fs.readdirSync(migrationsDir).filter((f) => /^\d+_.+\.sql$/.test(f)).sort();
+  for (const f of files) await client.query(fs.readFileSync(path.join(migrationsDir, f), "utf8"));
+  return files;
+}
+
+export async function connect(): Promise<pg.Client> {
+  await ensureDatabase();
+  const client = new pg.Client({ connectionString: databaseUrl() });
+  await client.connect();
+  await migrate(client);
+  return client;
+}
+
+export async function insertBatch(db: pg.Client, b: BatchRow): Promise<void> {
+  await db.query(
+    "INSERT INTO batches (id, started_at, ended_at, beerus_version, git_sha, kind, skill, trials, agents, cases) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+    [b.id, b.started_at, b.ended_at, b.beerus_version, b.git_sha, b.kind, b.skill, b.trials, b.agents, b.cases],
+  );
+}
+
+export async function endBatch(db: pg.Client, id: string): Promise<void> {
+  await db.query("UPDATE batches SET ended_at = now() WHERE id = $1", [id]);
+}
+
+export async function insertRun(db: pg.Client, r: RunRecord): Promise<void> {
+  await db.query(
+    `INSERT INTO runs (id, batch_id, case_id, agent_id, model_id, agent_version, trial, skill, started_at, ended_at, exit, turns_sent, tokens_in, tokens_out, final_message, bindings, collected)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+    [r.id, r.batchId, r.caseId, r.agentId, r.modelId, r.agentVersion, r.trial, r.skill, r.startedAt, r.endedAt, r.exit, r.turnsSent, r.tokensIn, r.tokensOut, r.finalMessage, JSON.stringify(r.bindings), JSON.stringify(r.collected)],
+  );
+  for (const c of r.calls) {
+    await db.query("INSERT INTO calls (run_id, seq, turn, at, argv, exit_code, duration_ms, stdout, stderr) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [r.id, c.seq, c.turn, c.at, c.argv, c.exit_code, c.duration_ms, c.stdout, c.stderr]);
+  }
+  for (const t of r.trace) {
+    await db.query("INSERT INTO traces (run_id, seq, turn, type, body) VALUES ($1,$2,$3,$4,$5)", [r.id, t.seq, t.turn, t.type, JSON.stringify(t.body)]);
+  }
+}
+
+export async function upsertGrade(db: pg.Client, runId: string, g: Grade): Promise<void> {
+  await db.query(
+    `INSERT INTO grades (run_id, pass, score, invalid, invalid_reason, wrong_calls, extra_calls, checks, graded_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
+     ON CONFLICT (run_id) DO UPDATE SET pass = $2, score = $3, invalid = $4, invalid_reason = $5, wrong_calls = $6, extra_calls = $7, checks = $8, graded_at = now()`,
+    [runId, g.pass, g.score, g.invalid, g.invalid_reason, g.wrong_calls, g.extra_calls, JSON.stringify(g.checks)],
+  );
+}
+
+export async function loadCalls(db: pg.Client, runId: string): Promise<CallRow[]> {
+  const res = await db.query("SELECT seq, turn, at, argv, exit_code, duration_ms, stdout, stderr FROM calls WHERE run_id = $1 ORDER BY seq", [runId]);
+  return res.rows.map((r) => ({ ...r, at: new Date(r.at).toISOString() })) as CallRow[];
+}

@@ -1,0 +1,58 @@
+import { spawn } from "node:child_process";
+import { killGroup, run } from "../proc.js";
+import { parsers } from "./parsers.js";
+import type { Agent, AgentSpec, TurnRequest, TurnResult } from "./types.js";
+
+function fill(template: string[], values: Record<string, string>): string[] {
+  return template.map((t) => t.replace(/\{(prompt|session)\}/g, (_m, k: string) => {
+    const v = values[k];
+    if (v === undefined) throw new Error(`the command needs {${k}} but none is set`);
+    return v;
+  }));
+}
+
+export class CliAgent implements Agent {
+  constructor(readonly spec: AgentSpec) {}
+
+  get id(): string {
+    return this.spec.id;
+  }
+
+  get modelId(): string {
+    return this.spec.model;
+  }
+
+  async version(): Promise<string> {
+    const res = await run(this.spec.cli, ["--version"], { timeoutMs: 20000 });
+    return `${this.spec.cli} ${res.stdout.trim().split("\n")[0] ?? ""}`.trim();
+  }
+
+  command(req: TurnRequest): string[] {
+    if (req.sessionId === undefined) return fill(this.spec.run, { prompt: req.prompt });
+    return fill(this.spec.resume, { prompt: req.prompt, session: req.sessionId });
+  }
+
+  runTurn(req: TurnRequest): Promise<TurnResult> {
+    const [file, ...args] = this.command(req);
+    return new Promise((resolve) => {
+      const child = spawn(file as string, args, { cwd: req.workspace, env: req.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      let stdout = "";
+      let stderr = "";
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        if (child.pid) killGroup(child.pid, "SIGKILL");
+      }, req.timeoutMs);
+      child.stdout.on("data", (d) => (stdout += d.toString("utf8")));
+      child.stderr.on("data", (d) => (stderr += d.toString("utf8")));
+      const finish = (exitCode: number, error?: string) => {
+        clearTimeout(timer);
+        if (child.pid) killGroup(child.pid, "SIGKILL");
+        const parsed = parsers[this.spec.cli](stdout.split("\n"));
+        resolve({ ...parsed, modelId: parsed.modelId ?? this.spec.model, timedOut, exitCode, stderr: stderr.slice(-2000), error });
+      };
+      child.on("error", (err) => finish(127, err.message));
+      child.on("close", (code) => finish(code ?? 1));
+    });
+  }
+}

@@ -1,0 +1,59 @@
+import { spawn } from "node:child_process";
+import os from "node:os";
+
+export type Verdict = "PASS" | "FAIL" | "UNKNOWN";
+export type AnswerResult = { verdict: Verdict; evidence: string };
+export type Judge = (criterion: string, answer: string) => Promise<AnswerResult>;
+
+export const judgeModel = "claude-haiku-5-5";
+
+export function anyOf(options: string[], answer: string): AnswerResult {
+  const lower = answer.toLowerCase();
+  const hit = options.find((o) => lower.includes(o.toLowerCase()));
+  if (hit !== undefined) return { verdict: "PASS", evidence: `answer contains ${JSON.stringify(hit)}` };
+  return { verdict: "FAIL", evidence: `answer contains none of ${options.map((o) => JSON.stringify(o)).join(", ")}` };
+}
+
+export function judgePrompt(criterion: string, answer: string): string {
+  return [
+    "You grade the final answer of a coding agent against one criterion.",
+    "Reply with exactly one word: PASS if the answer clearly meets the criterion, FAIL if it clearly does not, UNKNOWN if you cannot tell.",
+    "",
+    `Criterion: ${criterion}`,
+    "",
+    "Answer:",
+    answer,
+  ].join("\n");
+}
+
+export function parseVerdict(output: string): Verdict {
+  const word = /\b(PASS|FAIL|UNKNOWN)\b/.exec(output.toUpperCase());
+  return (word?.[1] as Verdict | undefined) ?? "UNKNOWN";
+}
+
+export const claudeJudge: Judge = (criterion, answer) =>
+  new Promise((resolve, reject) => {
+    if (answer.trim() === "") {
+      resolve({ verdict: "FAIL", evidence: "the answer is empty" });
+      return;
+    }
+    const child = spawn("claude", ["-p", judgePrompt(criterion, answer), "--model", judgeModel, "--output-format", "text"], { cwd: os.tmpdir(), stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d.toString("utf8")));
+    child.stderr.on("data", (d) => (err += d.toString("utf8")));
+    const timer = setTimeout(() => child.kill("SIGKILL"), 120000);
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      reject(new Error(`run claude judge: ${e.message}`));
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        reject(new Error(`claude judge exited ${code}: ${err.trim().slice(0, 300)}`));
+        return;
+      }
+      const verdict = parseVerdict(out);
+      resolve({ verdict, evidence: `judge said ${out.trim().slice(0, 120)}` });
+    });
+  });

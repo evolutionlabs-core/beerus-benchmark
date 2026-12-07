@@ -1,0 +1,25 @@
+- id: claude-haiku
+  cli: claude
+  model: claude-haiku-5-5
+  run: [claude, -p, "{prompt}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions]
+  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions]
+- id: claude-sonnet
+  cli: claude
+  model: claude-sonnet-5-5
+  run: [claude, -p, "{prompt}", --model, claude-sonnet-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions]
+  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-sonnet-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions]
+- id: opencode-deepseek
+  cli: opencode
+  model: opencode/deepseek-v4.1-flash-free
+  run: [opencode, run, --standalone, --model, opencode/deepseek-v4.1-flash-free, --format, json, --auto, "{prompt}"]
+  resume: [opencode, run, --standalone, --model, opencode/deepseek-v4.1-flash-free, --format, json, --auto, --session, "{session}", "{prompt}"]
+- id: opencode-mimo
+  cli: opencode
+  model: opencode/mimo-v2.6-flash-free
+  run: [opencode, run, --standalone, --model, opencode/mimo-v2.6-flash-free, --format, json, --auto, "{prompt}"]
+  resume: [opencode, run, --standalone, --model, opencode/mimo-v2.6-flash-free, --format, json, --auto, --session, "{session}", "{prompt}"]
+- id: codex-reserve
+  cli: codex
+  model: gpt-reserve
+  run: [codex, exec, -m, gpt-reserve, --json, --skip-git-repo-check, --dangerously-bypass-approvals-and-sandbox, "{prompt}"]
+  resume: [codex, exec, resume, "{session}", -m, gpt-reserve, --json, --skip-git-repo-check, --dangerously-bypass-approvals-and-sandbox, "{prompt}"]
