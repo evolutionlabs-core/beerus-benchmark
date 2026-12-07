@@ -12,17 +12,17 @@ export const bank: Check = {
   async collect(ctx, args) {
     const row = (await bankRows(ctx.beerus)).find((b) => b.id === args.id);
     if (!row) return { found: false };
-    const described = await ctx.beerus.ok(["describe", "bank", args.id]);
-    const type = /^\s+type: (\S+)/m.exec(described.stdout)?.[1] ?? null;
-    const settles = /^\s+settles_through: (\S+)/m.exec(described.stdout)?.[1] ?? null;
-    return { found: true, phase: row.phase, type, settles_through: settles };
+    const exported = parse((await ctx.beerus.ok(["export"])).stdout) as { spec: { banks?: { id: string; type?: string; settles_through?: string }[] } };
+    const entry = exported.spec.banks?.find((b) => b.id === args.id);
+    return { found: true, phase: row.phase, in_export: entry !== undefined, type: entry?.type ?? null, settles_through: entry?.settles_through ?? null };
   },
   judge(data, args) {
     if (!data.found) return fail(`no bank ${args.id}`);
     const problems: string[] = [];
     if (args.phase !== undefined && data.phase !== args.phase) problems.push(`phase ${data.phase}, wanted ${args.phase}`);
-    if (args.type !== undefined && data.type !== args.type) problems.push(`type ${data.type}, wanted ${args.type}`);
-    if (args.settles_through !== undefined && data.settles_through !== args.settles_through) problems.push(`settles through ${data.settles_through}, wanted ${args.settles_through}`);
+    if ((args.type !== undefined || args.settles_through !== undefined) && !data.in_export) problems.push(`bank ${args.id} is not in the exported setup`);
+    if (args.type !== undefined && data.in_export && data.type !== args.type) problems.push(`type ${data.type}, wanted ${args.type}`);
+    if (args.settles_through !== undefined && data.in_export && data.settles_through !== args.settles_through) problems.push(`settles through ${data.settles_through}, wanted ${args.settles_through}`);
     return verdict(problems.length === 0, problems.length === 0 ? `bank ${args.id} matches` : problems.join("; "));
   },
 };
@@ -74,6 +74,7 @@ export const settlement: Check = {
     if (args.delayed !== undefined && !(data.delayed as string[]).includes(args.delayed)) problems.push(`${args.delayed} is not delayed`);
     if (args.open_position_naira !== undefined) {
       const want = nairaToMinor(args.open_position_naira);
+      if ((data.positions as Position[]).length === 0) problems.push("no positions were reported");
       for (const p of data.positions as Position[]) {
         if (BigInt(p.position_minor) !== want) problems.push(`${p.bank_id} position ${minorToNaira(p.position_minor)}, wanted ${minorToNaira(want)}`);
       }

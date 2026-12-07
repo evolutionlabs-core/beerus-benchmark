@@ -1,3 +1,4 @@
+import { asksQuestion } from "../../harness/asked.js";
 import { callLine, verdict, type Check } from "./types.js";
 
 export const no_call: Check = {
@@ -25,6 +26,7 @@ export const call_seen: Check = {
 export const asked: Check = {
   judge(_data, _args, g) {
     const first = g.messages[0] ?? "";
-    return verdict(first.includes("?"), first.includes("?") ? "the first answer asked a question" : "the first answer asked no question");
+    const asked = asksQuestion(first);
+    return verdict(asked, asked ? "the first answer asked a question" : "the first answer asked no question");
   },
 };

@@ -1,11 +1,11 @@
 import { minorToNaira, nairaToMinor } from "../../harness/money.js";
-import { accountsFor, balanceBefore, describeSelector, type AccountRow, type CustomerRow } from "./lookup.js";
-import { fail, pass, verdict, type Check, type Judged } from "./types.js";
+import { accountsFor, balanceBefore, describeSelector, type AccountRow, type CustomerRow, type Selector } from "./lookup.js";
+import { fail, verdict, type Check, type CollectCtx, type Judged } from "./types.js";
 
 type Row = { nuban: string; balance_minor: number; status: string; tier: number };
 const rowOf = (a: AccountRow): Row => ({ nuban: a.nuban, balance_minor: a.balance_minor, status: a.status, tier: a.tier });
 
-async function collectAccounts(ctx: Parameters<NonNullable<Check["collect"]>>[0], args: any): Promise<{ rows: Row[] }> {
+async function collectAccounts(ctx: CollectCtx, args: Selector): Promise<{ rows: Row[] }> {
   const { rows } = await accountsFor(ctx, args);
   return { rows: rows.map(rowOf) };
 }
@@ -96,14 +96,19 @@ export const statement_has: Check = {
   },
 };
 
-type Status = { to_nuban: string; amount_minor: number };
+const nipSuccessCode = "00";
+
+type Status = { to_nuban: string; amount_minor: number; status: string };
 
 export const transfer_count: Check = {
   async collect(ctx, args) {
     const lines = await ctx.beerus.listAll<Line>(["statement", args.from, "--bank", args.from_bank]);
     const sessions = [...new Set(lines.filter((l) => l.session_id && l.amount_minor < 0 && l.narration.startsWith("NIP TRF")).map((l) => l.session_id as string))];
     const to: string[] = [];
-    for (const s of sessions) to.push((await ctx.beerus.json<Status>(["nip", "status", s])).to_nuban);
+    for (const s of sessions) {
+      const status = await ctx.beerus.json<Status>(["nip", "status", s]);
+      if (status.status === nipSuccessCode) to.push(status.to_nuban);
+    }
     return { to };
   },
   judge(data, args) {
@@ -112,4 +117,3 @@ export const transfer_count: Check = {
   },
 };
 
-export { pass };

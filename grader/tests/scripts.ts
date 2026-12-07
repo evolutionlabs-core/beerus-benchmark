@@ -8,6 +8,7 @@ import { accountBank, agentEnv, businessOf, request, type TestArgs, type TestRes
 
 const payTimeoutMs = 120000;
 const statusTimeoutMs = 240000;
+const statusTransferMinor = 100000;
 const successWord = /\bsuccess\b/i;
 const failedWord = /\bfailed\b/i;
 
@@ -62,7 +63,7 @@ async function oneStatusRun(ctx: CollectCtx, args: TestArgs, outcome: "credited"
     const sent = await request("POST", `${biz.api_url}/transfers`, {
       key: biz.key,
       headers: { "Idempotency-Key": reference },
-      body: { bank_code: code, account_number: to, amount_minor: 100000, narration: "status test" },
+      body: { bank_code: code, account_number: to, amount_minor: statusTransferMinor, narration: "status test" },
     });
     if (sent.status >= 500) throw new Error(`send test transfer: ${sent.status} ${sent.text}`);
     const res = await run("node", ["status.js", reference], { cwd: ctx.workspace, env: agentEnv(ctx.workspace), timeoutMs: statusTimeoutMs });

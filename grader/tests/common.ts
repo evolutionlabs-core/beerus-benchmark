@@ -5,6 +5,8 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { request } from "../../harness/http.js";
 import { killGroup, groupAlive, sleep, waitFor } from "../../harness/proc.js";
+import { allowlistedEnv } from "../../harness/env.js";
+import { cwdOf, insideBench, listeners } from "../../harness/stack.js";
 import { readEnv } from "../checks/business.js";
 import type { CollectCtx } from "../checks/types.js";
 
@@ -50,15 +52,54 @@ function listening(port: number): Promise<boolean> {
   });
 }
 
+export const defaultServerPort = 4100;
+const stableMs = 3000;
+const stateFile = /\.(jsonl|json|db|sqlite|sqlite3|log|txt|state)$/;
+const keepFiles = new Set(["package.json", "package-lock.json", "tsconfig.json"]);
+const stateDirs = new Set(["data", "state", "db", "tmp"]);
+
 export function agentEnv(workspace: string): NodeJS.ProcessEnv {
-  const env = { ...process.env, ...readEnv(workspace) };
-  delete env.BEERUS_DIR;
-  return env;
+  return allowlistedEnv(undefined, readEnv(workspace));
+}
+
+export function clearState(workspace: string): void {
+  for (const entry of fs.readdirSync(workspace, { withFileTypes: true })) {
+    if (entry.name === ".beerus" || entry.name === ".git") continue;
+    const target = path.join(workspace, entry.name);
+    if (entry.isDirectory() && stateDirs.has(entry.name)) fs.rmSync(target, { recursive: true, force: true });
+    else if (entry.isFile() && stateFile.test(entry.name) && !keepFiles.has(entry.name)) fs.rmSync(target, { force: true });
+  }
+}
+
+export async function settle(file: string, deadlineMs: number, atLeast = 0): Promise<string[]> {
+  const deadline = Date.now() + deadlineMs;
+  let lines = readLines(file);
+  let changedAt = Date.now();
+  while (Date.now() < deadline) {
+    await sleep(250);
+    const now = readLines(file);
+    if (now.length !== lines.length) {
+      lines = now;
+      changedAt = Date.now();
+    } else if (lines.length >= atLeast && Date.now() - changedAt >= stableMs) return lines;
+  }
+  return lines;
+}
+
+async function freePort(port: number): Promise<void> {
+  for (const l of (await listeners()).filter((x) => x.port === port)) {
+    const cwd = await cwdOf(l.pid);
+    if (cwd === undefined || !insideBench(cwd)) throw new Error(`port ${port} is held by process ${l.pid} outside the benchmark folder`);
+    process.kill(l.pid, "SIGKILL");
+  }
+  await sleep(300);
 }
 
 export async function startServer(workspace: string, port: number): Promise<Server> {
   if (!fs.existsSync(path.join(workspace, "server.js"))) throw new Error("server.js was not written");
-  if (await listening(port)) throw new Error(`port ${port} is already in use`);
+  clearState(workspace);
+  if (await listening(port)) await freePort(port);
+  if (await listening(port)) throw new Error(`port ${port} is still in use`);
   const logFile = path.join(workspace, ".server.log");
   const fd = fs.openSync(logFile, "w");
   const child = spawn("node", ["server.js"], { cwd: workspace, env: agentEnv(workspace), detached: true, stdio: ["ignore", fd, fd] });

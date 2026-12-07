@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
+import { allowlistedEnv } from "../../harness/env.js";
 import { request } from "../../harness/http.js";
 import { minorToNaira, nairaToMinor } from "../../harness/money.js";
 import { readReceived } from "../../harness/receiver.js";
@@ -79,7 +80,8 @@ export const env_key: Check = {
 
 export const gitignored: Check = {
   async collect(ctx, args) {
-    const res = await run("git", ["check-ignore", "-q", args.path], { cwd: ctx.workspace });
+    const env = allowlistedEnv(undefined, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
+    const res = await run("git", ["-c", "core.excludesFile=", "check-ignore", "-q", args.path], { cwd: ctx.workspace, env });
     return { code: res.code };
   },
   judge(data, args) {
@@ -111,22 +113,54 @@ const webhookWaitMs = 10000;
 
 type Hook = { event?: string; customer_ref?: string };
 
+async function fixtureBusinesses(ctx: CollectCtx): Promise<{ ids: string[]; accounts: string[] }> {
+  const ids: string[] = [];
+  const accounts: string[] = [];
+  const banks = await bankRows(ctx.beerus);
+  for (const r of Object.values(ctx.bindings.refs)) {
+    if (r.kind !== "business") continue;
+    ids.push(String(r.value));
+    accounts.push(String(r.pool_nuban));
+    const bank = banks.find((b) => b.id === r.bank);
+    if (!bank) continue;
+    const client = new pg.Client({ connectionString: `postgres:///${bank.database}` });
+    await client.connect();
+    try {
+      const res = await client.query("SELECT nuban FROM virtual_accounts WHERE business_id = $1", [r.value]);
+      accounts.push(...res.rows.map((row: { nuban: string }) => row.nuban));
+    } finally {
+      await client.end();
+    }
+  }
+  return { ids, accounts };
+}
+
 export const webhook_delivered: Check = {
   async collect(ctx, args) {
+    const mine = await fixtureBusinesses(ctx);
+    const since = ctx.bindings.agentStartedAt ? Date.parse(ctx.bindings.agentStartedAt) : 0;
+    const wanted = (h: Hook) => (args.event === undefined || h.event === args.event) && (args.customer_ref === undefined || h.customer_ref === args.customer_ref);
     if (args.receiver !== undefined) {
       const file = path.join(ctx.runDir, `receiver-${args.receiver}.jsonl`);
-      const matching = (hooks: Hook[]) => hooks.filter((h) => (args.event === undefined || h.event === args.event) && (args.customer_ref === undefined || h.customer_ref === args.customer_ref)).length;
-      const read = () => readReceived(file).map((h) => ({ event: (h.body as Hook).event, customer_ref: (h.body as Hook).customer_ref }));
+      const read = (): Hook[] =>
+        readReceived(file)
+          .filter((h) => Date.parse(h.at) >= since)
+          .filter((h) => {
+            const account = (h.body as { account_number?: string }).account_number;
+            return mine.accounts.length === 0 || account === undefined || mine.accounts.includes(account);
+          })
+          .map((h) => ({ event: (h.body as Hook).event, customer_ref: (h.body as Hook).customer_ref }));
       const deadline = Date.now() + webhookWaitMs;
       let hooks = read();
-      while (matching(hooks) < args.count_min && Date.now() < deadline) {
+      while (hooks.filter(wanted).length < args.count_min && Date.now() < deadline) {
         await sleep(500);
         hooks = read();
       }
       return { source: "receiver", hooks };
     }
-    const rows = await ctx.beerus.listAll<{ event: string; status: string }>(["business", "webhooks", "--bank", args.bank]);
-    return { source: "bank", hooks: rows.filter((r) => r.status === "delivered").map((r) => ({ event: r.event })) };
+    const rows = await ctx.beerus.listAll<{ event: string; status: string; business_id: string; created_at: string }>(["business", "webhooks", "--bank", args.bank]);
+    const ofMine = rows.filter((r) => r.status === "delivered" && (mine.ids.length === 0 || mine.ids.includes(r.business_id)) && Date.parse(r.created_at) >= since);
+    return { source: "bank", hooks: ofMine.map((r) => ({ event: r.event })) };
   },
   judge(data, args) {
     const hits = (data.hooks as Hook[]).filter((h) => (args.event === undefined || h.event === args.event) && (args.customer_ref === undefined || h.customer_ref === args.customer_ref));
