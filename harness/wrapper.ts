@@ -13,6 +13,7 @@ export function renderWrapper(config: WrapperConfig): string {
 
 export function installWrapper(dir: string, config: Omit<WrapperConfig, "initFlags">): string {
   fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "package.json"), '{"type":"commonjs"}\n');
   const target = path.join(dir, "beerus");
   fs.writeFileSync(target, renderWrapper({ ...config, initFlags: initPortFlags() }), { mode: 0o755 });
   fs.chmodSync(target, 0o755);

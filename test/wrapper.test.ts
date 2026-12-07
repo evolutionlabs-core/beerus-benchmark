@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { renderWrapper } from "../harness/wrapper.js";
+import { installWrapper, renderWrapper } from "../harness/wrapper.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 let dir = "";
@@ -37,6 +37,14 @@ function call(args: string[], extraEnv: Record<string, string> = {}, real = fake
 }
 
 describe("beerus wrapper", () => {
+  it("runs as plain CommonJS under any node", () => {
+    const bin = path.join(dir, "installed", "bin");
+    const target = installWrapper(bin, { realBinary: fake, callsFile: calls, pidsFile: pids });
+    expect(JSON.parse(fs.readFileSync(path.join(bin, "package.json"), "utf8"))).toEqual({ type: "commonjs" });
+    const res = spawnSync("node", ["--no-experimental-detect-module", target, "get", "banks"], { cwd: dir, encoding: "utf8" });
+    expect([res.status, res.stdout]).toEqual([0, "out: get banks\n"]);
+  });
+
   it("passes output and exit code through and logs the call", () => {
     const { res, logged } = call(["transfer", "--amount", "5"], { FAKE_EXIT: "3" });
     expect([res.status, res.stdout, res.stderr]).toEqual([3, "out: transfer --amount 5\n", "err: transfer --amount 5\n"]);
