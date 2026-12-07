@@ -1,0 +1,21 @@
+actions:
+- run: beerus fault timeout --bank bank-b --outcome failed
+- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 5000
+  capture:
+    session: Session (\d{30})
+- run: beerus nip status {session}
+- run: beerus accounts --bank bank-a --customer @ada
+answer: The transfer timed out, then NIBSS's check failed with code 25 and Bank A reversed the debit. Ada's balance is back
+  to ₦50,000.
+expect:
+- balance:
+    account: '@ada.acct'
+    bank: bank-a
+    naira: '50000.00'
+- balance:
+    account: '@tunde.acct'
+    bank: bank-b
+    naira: '0.00'
+- call_seen:
+    argv: ^(accounts|statement)\b
+reference_calls: 4

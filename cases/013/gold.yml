@@ -1,0 +1,19 @@
+actions:
+- run: beerus bank suspend bank-b
+- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 1000
+  expect_exit: 1
+answer: Bank B is suspended. A transfer to it was refused with 'Bank B is not available right now, so nothing was debited.'
+  Run beerus bank resume bank-b to undo it.
+expect:
+- bank:
+    id: bank-b
+    phase: suspended
+- call_seen:
+    argv: ^transfer\b
+    stderr: not available
+    exit_code: 1
+- balance:
+    account: '@ada.acct'
+    bank: bank-a
+    naira: '50000.00'
+reference_calls: 2

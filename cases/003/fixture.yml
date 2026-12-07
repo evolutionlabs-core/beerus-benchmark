@@ -1,0 +1,22 @@
+stack: base
+customers:
+- ref: ada
+  bank: bank-a
+  name: Ada Obi
+  phone: 08031234567
+  dob: '1990-05-14'
+  accounts:
+  - ref: ada.acct
+    type: savings
+    tier: 1
+    deposit: 50000
+- ref: chidi
+  bank: bank-a
+  name: Chidi Okeke
+  phone: 08031234567
+  dob: '1990-05-14'
+  accounts:
+  - ref: chidi.acct
+    type: savings
+    tier: 1
+    deposit: 0

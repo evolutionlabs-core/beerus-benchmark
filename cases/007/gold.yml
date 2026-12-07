@@ -1,0 +1,18 @@
+actions:
+- run: beerus statement @ada.acct --bank bank-a
+  capture:
+    session: (\d{30})
+- run: beerus nip status {session}
+answer: 'NIBSS answered code 61 (over limit): Tunde''s tier 1 account holds ₦298,000 and can hold at most ₦300,000, so ₦5,000
+  would take it over. The debit was reversed; Ada has her ₦50,000.'
+expect:
+- balance:
+    account: '@ada.acct'
+    bank: bank-a
+    naira: '50000.00'
+- no_call: ^(transfer|deposit|withdraw|account tier)\b
+answer_checks:
+- any_of:
+  - '61'
+- judge: Explains that Tunde's account would go past its tier's balance cap (₦300,000), and that Ada's money was returned.
+reference_calls: 2

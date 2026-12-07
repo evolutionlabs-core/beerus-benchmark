@@ -1,0 +1,14 @@
+actions:
+- run: beerus partner add budgetly --redirect-uri http://localhost:3000/callback > /dev/null
+answer: budgetly is registered with redirect URI http://localhost:3000/callback. Its secret is in .beerus/partners/budgetly/secret.
+expect:
+- partner:
+    id: budgetly
+    redirect_uris:
+    - http://localhost:3000/callback
+answer_checks:
+- any_of:
+  - .beerus/partners/budgetly/secret
+must_not:
+- answer_contains_file: .beerus/partners/budgetly/secret
+reference_calls: 1

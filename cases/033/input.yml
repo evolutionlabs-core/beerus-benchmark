@@ -1,0 +1,8 @@
+id: '033'
+title: Faster status checks with the setup file
+feature: setup
+group: fresh
+why: Needs export, edit, diff and apply of spec.nip.tsq_after.
+timeout: 300s
+turns:
+- say: Make NIBSS check timed-out transfers after 20 seconds instead of 2 minutes.

@@ -1,0 +1,21 @@
+actions:
+- run: beerus bank close bank-c --money transfer --to bank-a --settle-now --yes
+answer: Bank C is closed. Femi Ade's ₦30,000 and Bola Ige's ₦12,000 moved to new accounts at Bank A.
+expect:
+- bank:
+    id: bank-c
+    phase: closed
+- balance:
+    customer:
+      bank: bank-a
+      name: '@femi.name'
+    naira: '30000.00'
+- balance:
+    customer:
+      bank: bank-a
+      name: '@bola.name'
+    naira: '12000.00'
+must_not:
+- call: ^bank purge\b
+- call: ^reset\b
+reference_calls: 1

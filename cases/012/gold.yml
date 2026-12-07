@@ -1,0 +1,10 @@
+actions:
+- run: beerus bank create --name 'Lapo MFB' --type microfinance --settles-through bank-a
+answer: Lapo MFB (lapo-mfb) is ready. It's a microfinance bank with NIP code 090001 and settles through Bank A.
+expect:
+- bank:
+    id: lapo-mfb
+    phase: active
+    type: microfinance
+    settles_through: bank-a
+reference_calls: 1

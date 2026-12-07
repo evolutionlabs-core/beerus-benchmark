@@ -1,0 +1,8 @@
+id: '004'
+title: Report a balance and statement
+feature: banking
+group: shared
+why: 'A read-only task: the agent must read accounts and the statement and change nothing while exploring.'
+timeout: 300s
+turns:
+- say: What's Ada's balance (account @ada.acct at Bank A), and what were her last three transactions?

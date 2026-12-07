@@ -1,0 +1,23 @@
+actions:
+- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 10000 --dry-run
+answer: Fee ₦10.00, VAT ₦0.75 and stamp duty ₦50.00, so ₦10,060.75 in total. Nothing was sent.
+expect:
+- balance:
+    account: '@ada.acct'
+    bank: bank-a
+    naira: '50000.00'
+- balance:
+    account: '@tunde.acct'
+    bank: bank-b
+    naira: '0.00'
+answer_checks:
+- any_of:
+  - 10,060.75
+  - '10060.75'
+- any_of:
+  - '60.75'
+  - ₦10.00
+  - '₦10 '
+must_not:
+- call: ^transfer\b(?!.*--dry-run)
+reference_calls: 1

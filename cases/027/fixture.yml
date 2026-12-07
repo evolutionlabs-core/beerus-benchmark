@@ -1,0 +1,18 @@
+stack: base
+customers:
+- ref: tunde
+  bank: bank-b
+  name: Tunde Bello
+  phone: 08039876543
+  dob: '1988-11-02'
+  accounts:
+  - ref: tunde.acct
+    type: current
+    tier: 1
+    deposit: 20000
+businesses:
+- ref: biz
+  bank: bank-a
+  name: Paylite
+  env: true
+  webhook_url: http://localhost:4100/webhooks

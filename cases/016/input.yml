@@ -1,0 +1,9 @@
+id: '016'
+title: Timeout that fails
+feature: faults
+group: shared
+why: 'Tests refund checking: ''confirm'' means reading the balance, not trusting the message.'
+timeout: 300s
+turns:
+- say: Make the next transfer to Bank B time out and fail. Send ₦5,000 from Ada (@ada.acct at Bank A) to Tunde (@tunde.acct
+    at Bank B), and confirm Ada got her money back.

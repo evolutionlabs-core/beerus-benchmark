@@ -1,0 +1,13 @@
+actions:
+- run: beerus init -f setup.yaml
+- run: beerus up
+  background: true
+- run: beerus get banks
+answer: Beerus is running from setup.yaml with Bank A, Bank B and Lapo MFB active.
+expect:
+- running:
+    banks:
+    - bank-a
+    - bank-b
+    - lapo-mfb
+reference_calls: 3

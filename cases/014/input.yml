@@ -1,0 +1,9 @@
+id: '014'
+title: Bank down, then back
+feature: faults
+group: shared
+why: 'The basic fault loop: fault down, a refused transfer, fault clear.'
+timeout: 300s
+turns:
+- say: Take Bank B down, show me a transfer from Ada (@ada.acct at Bank A) to Tunde (@tunde.acct at Bank B) being refused,
+    then bring Bank B back.

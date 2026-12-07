@@ -1,0 +1,8 @@
+id: '003'
+title: Transfer within one bank
+feature: banking
+group: shared
+why: Same-bank transfers skip NIBSS and charges. The agent should not expect a session or add charges.
+timeout: 300s
+turns:
+- say: Move ₦1,000 from Ada's account @ada.acct to Chidi's account @chidi.acct. Both are at Bank A.

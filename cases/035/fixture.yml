@@ -1,0 +1,27 @@
+stack: base
+banks:
+- ref: bankc
+  id: bank-c
+  name: Bank C
+  type: commercial
+customers:
+- ref: femi
+  bank: bank-c
+  name: Femi Ade
+  phone: 08031234567
+  dob: '1990-05-14'
+  accounts:
+  - ref: femi.acct
+    type: savings
+    tier: 1
+    deposit: 30000
+- ref: bola
+  bank: bank-c
+  name: Bola Ige
+  phone: 08031234567
+  dob: '1990-05-14'
+  accounts:
+  - ref: bola.acct
+    type: savings
+    tier: 1
+    deposit: 12000

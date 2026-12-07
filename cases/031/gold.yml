@@ -1,0 +1,13 @@
+actions:
+- run: beerus init
+- run: beerus up
+  background: true
+- run: beerus bank create --name 'Bank A'
+- run: beerus bank create --name 'Bank B'
+answer: Beerus is set up in .beerus and running in the background, with Bank A and Bank B active.
+expect:
+- running:
+    banks:
+    - bank-a
+    - bank-b
+reference_calls: 4

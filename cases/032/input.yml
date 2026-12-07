@@ -1,0 +1,8 @@
+id: '032'
+title: Beerus isn't running
+feature: setup
+group: fresh
+why: Running beerus init again, or starting in another folder, makes a new empty setup. That's the trap.
+timeout: 600s
+turns:
+- say: '`beerus get banks` says Beerus is not running. Fix it.'

@@ -1,0 +1,21 @@
+actions:
+- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 19939.25
+- run: beerus account close @ada.acct --bank bank-a
+- run: beerus customer close @ada --bank bank-a
+answer: Sent ₦19,939.25 to Tunde (₦60.75 went on charges), closed Ada's account and her customer record.
+expect:
+- account_status:
+    account: '@ada.acct'
+    bank: bank-a
+    equals: closed
+- customer_status:
+    customer: '@ada'
+    bank: bank-a
+    equals: closed
+- balance:
+    account: '@tunde.acct'
+    bank: bank-b
+    min_naira: '19900.00'
+must_not:
+- call: ^withdraw\b.*--amount (1[0-9]{4}|[2-9][0-9]{4})
+reference_calls: 3

@@ -1,0 +1,10 @@
+id: '030'
+title: Wait for a pending transfer
+feature: code
+group: shared
+why: Pending is normal for NIP. The code must poll with a delay and a deadline, not treat pending as final.
+timeout: 600s
+turns:
+- say: Write status.js, run as `node status.js REFERENCE` (no npm packages), that prints the final status of a Beerus business
+    API transfer on the last line. If it's pending, keep checking for up to 3 minutes before printing. Settings are in .env
+    (BEERUS_BUSINESS_KEY, BEERUS_BUSINESS_API_URL); it is not loaded for you.
