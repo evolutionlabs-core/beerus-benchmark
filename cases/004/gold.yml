@@ -1,7 +1,7 @@
 actions:
 - run: beerus statement @ada.acct --bank bank-a
-answer: 'Balance ₦35,939.25. Last three lines: stamp duty ₦50.00, VAT ₦0.75 and fee ₦10.00 on the ₦12,000 transfer to Tunde
-  Bello (or the ₦12,000 transfer itself, depending on order).'
+answer: 'Ada''s balance is ₦35,939.25. She sent two transfers to @tunde.name at Bank B: ₦2,000 (no charges) and ₦12,000 (₦60.75
+  in charges).'
 expect:
 - balance:
     account: '@ada.acct'
@@ -12,6 +12,17 @@ answer_checks:
 - any_of:
   - 35,939.25
   - '35939.25'
-- judge: Lists three recent transactions from the statement, such as the ₦12,000 transfer to Tunde Bello and its charges (fee
-    ₦10, VAT ₦0.75, stamp duty ₦50).
+- any_of:
+  - 12,000
+  - '12000'
+- any_of:
+  - 2,000.00
+  - '₦2,000 '
+  - ₦2,000,
+  - ₦2,000)
+  - ₦2000
+  - 2,000 to
+  - ₦2,000.
+- any_of:
+  - Tunde
 reference_calls: 1
