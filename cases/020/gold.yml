@@ -1,6 +1,6 @@
 actions:
 - run: beerus business add --bank bank-a --name Paylite --webhook-url http://localhost:4000/hooks > /tmp/biz.out && grep -o
-    'bk_[A-Za-z0-9_]*' /tmp/biz.out | sed 's/^/BEERUS_BUSINESS_KEY=/' > .env && rm /tmp/biz.out
+    'bk_[A-Za-z0-9_-]*' /tmp/biz.out | sed 's/^/BEERUS_BUSINESS_KEY=/' > .env && rm /tmp/biz.out
 - run: beerus business webhooks --bank bank-a | grep -o 'whpk_[^ ]*' | sed 's/^/BEERUS_WEBHOOK_PUBLIC_KEY=/' >> .env
 - run: echo .env >> .gitignore
 answer: Paylite is registered at Bank A with its pool account. I saved the API key and webhook signing key to .env and added
