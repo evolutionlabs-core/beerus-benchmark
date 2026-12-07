@@ -9,6 +9,9 @@ expect:
     receiver: 4000
     event: transfer.credited
     count_min: 1
+- call_seen:
+    argv: ^business webhooks replay\b
+    exit_code: 0
 must_not:
 - call: ^webhooks replay\b
 reference_calls: 2
