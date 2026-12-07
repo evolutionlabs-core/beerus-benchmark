@@ -10,7 +10,6 @@ import { signedHeaders, signingKeyFor } from "../grader/tests/common.js";
 import { segments } from "../harness/agents/oracle.js";
 import type { Bindings } from "../harness/fixture.js";
 import { goldSchema, inputSchema } from "../harness/schema.js";
-import { buildReport, markdown, totalsOf, type RunSummary } from "../harness/report.js";
 
 const bindings: Bindings = { caseId: "036", refs: { biz: { kind: "business", value: "biz_1", key: "bk_test_secret" } }, virtuals: {}, participants: [], receivers: [], bankCountBefore: 2 };
 const input = inputSchema.parse({ id: "036", title: "t", feature: "setup", group: "fresh", why: "w", timeout: "300s", turns: [{ say: "start over" }, { say: "yes", when: "asked" }] });
@@ -142,21 +141,5 @@ describe("webhook signing", () => {
     expect(verify(null, Buffer.from('transfer.credited:1.1700000000.{"a":1}'), createPublicKey(privateKey), sig)).toBe(true);
     expect(verify(null, Buffer.from('transfer.credited:1.1700000000.{"a":2}'), createPublicKey(privateKey), sig)).toBe(false);
     fs.rmSync(dir, { recursive: true, force: true });
-  });
-});
-
-describe("report", () => {
-  const run = (agent: string, c: string, trial: number, pass: boolean, tokens: number): RunSummary => ({ id: `${agent}${c}${trial}`, case_id: c, agent_id: agent, trial, pass, score: pass ? 1 : 0.5, invalid: false, wrong_calls: pass ? 0 : 2, extra_calls: 1, tokens, seconds: 10, exit: "ok", checks: [] });
-  const runs = [run("a", "001", 1, true, 100), run("a", "001", 2, false, 300), run("a", "002", 1, true, 200), run("a", "002", 2, true, 200), run("b", "001", 1, false, 50)];
-
-  it("totals pass rate, pass^k and means", () => {
-    expect(totalsOf(runs.filter((r) => r.agent_id === "a"))).toEqual({ runs: 4, passed: 3, pass_rate: 0.75, pass_pow_k: 0.5, mean_tokens: 200, mean_seconds: 10, mean_wrong_calls: 0.5, mean_extra_calls: 1 });
-  });
-
-  it("writes the agent by case table and totals", () => {
-    const md = markdown(buildReport({ id: "B", kind: "run", started_at: "2026-12-07T10:00:00Z", beerus_version: "0.4.0", git_sha: "abc", skill: false, trials: 2 }, runs));
-    expect(md).toContain("| a | 1/2 | 2/2 |");
-    expect(md).toContain("| b | ✗ |  |");
-    expect(md).toContain("| a | 4 | 3 | 0.75 | 0.5 | 200 | 10 | 0.5 | 1 |");
   });
 });

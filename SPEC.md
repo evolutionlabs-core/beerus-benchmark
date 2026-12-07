@@ -25,7 +25,7 @@ base/setup.yaml          base setup for the shared stack
 harness/                 runner, stack, fixtures, wrapper, agent adapters
 grader/                  check types, hidden code tests, LLM judge
 db/migrations/           SQL for the agentbench database
-results/                 committed batch results (.json + .md)
+results/                 committed run folders, history.json and history.svg
 skills/                  the skill, added after the baseline
 ```
 
@@ -34,11 +34,12 @@ TypeScript on Node 24, run with `tsx`. Dependencies: `yaml`, `zod`, `pg`, and `v
 ## Commands
 
 ```bash
-npm run bench -- run --agents claude-haiku,codex-reserve --cases 001-030 --trials 1 [--skill]
+npm run bench -- run --agents claude-haiku,codex-reserve --label "baseline" --cases 001-030 --trials 1 [--skill]
 npm run bench -- oracle [--cases ...]     # gold actions as the agent; every case must pass
 npm run bench -- noop [--cases ...]       # empty agent; every case must fail
 npm run bench -- grade BATCH_ID           # re-grade from stored collections
-npm run bench -- report BATCH_ID          # write results/DATE-BATCH.json and .md
+npm run bench -- report BATCH_ID          # write results/DATE-LABEL/ and rebuild the history
+npm run bench -- compare RUN_A RUN_B [--md]  # cases that changed between two runs
 npm test                                  # vitest: grader checks, fixtures, parsers
 ```
 
@@ -233,14 +234,21 @@ traces(run_id fk, seq int, turn int, type text, body jsonb, pk(run_id, seq))
 
 ### Committed results
 
-`results/DATE-BATCH.json` holds every run's grade (no traces) and the totals per agent and per case: pass rate and pass^k for k trials, plus mean tokens, seconds, wrong calls and extra calls.
+Every `bench run` needs `--label TEXT` and ends by writing one folder, `results/YYYY-MM-DDTHHMM-LABEL/`, with three files. `bench report BATCH_ID` writes the same folder again for a stored batch. Oracle and noop runs are never written to `results/`.
 
-`results/DATE-BATCH.md` shows two tables:
+- **`results.json`:** schema 1. The batch (label, kind, times, Beerus version, benchmark commit, skill, trials), the agents (id, cli, model, version), the cases (id, title, feature), one row per run (pass, score, invalid, seconds, tokens, wrong and extra calls, short labels of the failed checks) and totals per agent (passed, pass rate, pass count per feature, mean seconds, mean tokens, wrong calls). No traces, answers or secrets.
+- **`chart.svg`:** grouped bars, one group per feature and one bar per agent, pass rate from 0 to 100%. It is titled `LABEL · DATE · Beerus VERSION`.
+- **`README.md`:** header, the chart, the totals table, a case matrix (✓, ✗, ⚠ for invalid, or `n/k` for several trials) and the failures with their failed checks.
 
-- agent × case, with ✓, ✗ or `n/k`
-- totals per agent
+Each report also rebuilds, from every `results/*/results.json` of kind `run`:
 
-The traces stay in Postgres. `bench export BATCH_ID` writes a `.tar.gz` of a batch's traces, to attach to a GitHub release.
+- `results/history.json`: one row per run per agent (`date`, `label`, `agent`, `pass_rate` as a fraction, `passed`, `total`).
+- `results/history.svg`: a line chart of the pass rate per run, one dashed or solid line per agent.
+- The "Results" section of `README.md`, between `<!-- results:start -->` and `<!-- results:end -->`, with the history chart and a link to each run folder, newest first.
+
+`bench compare A B` (two run folders or `results.json` paths, `--md` for markdown) prints, for each agent in both runs, the cases that went fail to pass and pass to fail, and the totals before and after.
+
+The raw traces and calls stay in Postgres. `bench export BATCH_ID` writes a `.tar.gz` of a batch's traces under the benchmark temp folder, to attach to a GitHub release.
 
 ## Vocabulary used by the cases
 

@@ -14,6 +14,7 @@ export type BatchRow = {
   beerus_version: string;
   git_sha: string;
   kind: "run" | "oracle" | "noop";
+  label: string;
   skill: boolean;
   trials: number;
   agents: string[];
@@ -54,8 +55,8 @@ export async function connect(): Promise<pg.Client> {
 
 export async function insertBatch(db: pg.Client, b: BatchRow): Promise<void> {
   await db.query(
-    "INSERT INTO batches (id, started_at, ended_at, beerus_version, git_sha, kind, skill, trials, agents, cases) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-    [b.id, b.started_at, b.ended_at, b.beerus_version, b.git_sha, b.kind, b.skill, b.trials, b.agents, b.cases],
+    "INSERT INTO batches (id, started_at, ended_at, beerus_version, git_sha, kind, label, skill, trials, agents, cases) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+    [b.id, b.started_at, b.ended_at, b.beerus_version, b.git_sha, b.kind, b.label, b.skill, b.trials, b.agents, b.cases],
   );
 }
 

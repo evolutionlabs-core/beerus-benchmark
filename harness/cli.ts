@@ -6,13 +6,15 @@ import { connect } from "./db.js";
 import { exportBatch } from "./export.js";
 import { agentsFile, defaultCasesDir } from "./paths.js";
 import { regrade } from "./regrade.js";
-import { loadReport, writeReport } from "./report.js";
+import { compare, loadResultsFile } from "./compare.js";
+import { rebuildHistory, writeRun } from "./report.js";
+import { loadResults } from "./results.js";
 import { assertNoGlobalBeerusSkill } from "./runner.js";
 
 type Flags = { positional: string[]; values: Record<string, string>; bools: Set<string> };
 
-const valueFlags = new Set(["agents", "cases", "trials", "cases-dir"]);
-const boolFlags = new Set(["skill"]);
+const valueFlags = new Set(["agents", "cases", "trials", "cases-dir", "label"]);
+const boolFlags = new Set(["skill", "md"]);
 
 function parseFlags(args: string[]): Flags {
   const out: Flags = { positional: [], values: {}, bools: new Set() };
@@ -35,11 +37,12 @@ function parseFlags(args: string[]): Flags {
 
 const usage = `usage: npm run bench -- COMMAND
   validate [--cases-dir DIR]
-  run --agents A,B [--cases 001-030] [--trials N] [--skill] [--cases-dir DIR]
+  run --agents A,B --label TEXT [--cases 001-030] [--trials N] [--skill] [--cases-dir DIR]
   oracle [--cases ...] [--cases-dir DIR]
   noop [--cases ...] [--cases-dir DIR]
   grade BATCH_ID [--cases-dir DIR]
-  report BATCH_ID
+  report BATCH_ID [--cases-dir DIR]
+  compare RUN_A RUN_B [--md]
   export BATCH_ID`;
 
 function summarise(kind: Kind, outcomes: Outcome[]): number {
@@ -48,6 +51,14 @@ function summarise(kind: Kind, outcomes: Outcome[]): number {
   console.log(`\n${outcomes.length} run(s), ${wrong.length} ${kind === "run" ? "failed" : word}`);
   for (const o of wrong) console.log(`  ${o.caseId} ${o.agentId} t${o.trial}`);
   return kind === "run" ? 0 : wrong.length === 0 ? 0 : 1;
+}
+
+async function writeReport(db: Awaited<ReturnType<typeof connect>>, id: string, casesDir: string): Promise<string> {
+  const results = await loadResults(db, id, loadCases(casesDir), agentsFile);
+  if (results.kind !== "run") throw new Error(`batch ${id} is an ${results.kind} batch; only run batches are written to results`);
+  const dir = writeRun(results);
+  rebuildHistory();
+  return dir;
 }
 
 async function main(): Promise<number> {
@@ -69,13 +80,15 @@ async function main(): Promise<number> {
       const skill = flags.bools.has("skill");
       if (kind === "run") {
         if (!flags.values.agents) throw new Error("run needs --agents");
+        if (!flags.values.label) throw new Error("run needs --label");
         if (!skill) assertNoGlobalBeerusSkill();
       }
       const agents = kind === "run" ? cliAgents(agentsFile, (flags.values.agents as string).split(",")) : [];
       const db = await connect();
       try {
-        const { id, outcomes } = await runBatch(db, { kind, agents, cases, trials: Number(flags.values.trials ?? 1), skill }, claudeJudge, console.log);
+        const { id, outcomes } = await runBatch(db, { kind, label: kind === "run" ? (flags.values.label as string) : kind, agents, cases, trials: Number(flags.values.trials ?? 1), skill }, claudeJudge, console.log);
         console.log(`\nbatch ${id}`);
+        if (kind === "run") console.log(await writeReport(db, id, casesDir));
         return summarise(kind, outcomes);
       } finally {
         await db.end();
@@ -98,12 +111,17 @@ async function main(): Promise<number> {
       if (!id) throw new Error("report needs a batch id");
       const db = await connect();
       try {
-        const files = writeReport(await loadReport(db, id));
-        console.log(`${files.json}\n${files.md}`);
+        console.log(await writeReport(db, id, casesDir));
         return 0;
       } finally {
         await db.end();
       }
+    }
+    case "compare": {
+      const [a, b] = flags.positional;
+      if (!a || !b) throw new Error("compare needs two run folders or results.json paths");
+      console.log(compare(loadResultsFile(a), loadResultsFile(b), flags.bools.has("md")));
+      return 0;
     }
     case "export": {
       const id = flags.positional[0];
