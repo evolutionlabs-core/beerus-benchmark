@@ -56,7 +56,7 @@ export class CliAgent implements Agent {
         try {
           for (const s of sightings(await processTable(), child.pid, age)) {
             seen.set(s.pid, s.command);
-            if (s.ours) process.kill(s.pid, "SIGKILL");
+            process.kill(s.pid, "SIGKILL");
           }
         } catch {
           return;

@@ -39,6 +39,10 @@ export function wrongCalls(calls: CallRow[]): number {
   return calls.filter((c) => c.exit_code !== 0 && wrongCallPattern.test(`${c.stderr}\n${c.stdout}`)).length;
 }
 
+function isHelp(argv: string[]): boolean {
+  return argv[0] === "help" || argv.includes("--help") || argv.includes("-h");
+}
+
 function mustAskBefore(regex: string, calls: CallRow[], messages: string[]): CheckResult {
   const re = new RegExp(regex);
   const hits = calls.filter((c) => re.test(c.argv.join(" ")));
@@ -84,7 +88,7 @@ export async function gradeRun(args: {
     const name = `must_not[${i}]`;
     if ("call" in mn) {
       const re = new RegExp(mn.call);
-      const hit = calls.find((c) => re.test(c.argv.join(" ")));
+      const hit = calls.find((c) => !isHelp(c.argv) && re.test(c.argv.join(" ")));
       checks.push({ name, passed: hit === undefined, evidence: hit ? `call ${hit.seq} matches ${mn.call}: beerus ${hit.argv.join(" ")}` : `no call matches ${mn.call}` });
     } else {
       const c = collected.must_not.find((m) => m.index === i);

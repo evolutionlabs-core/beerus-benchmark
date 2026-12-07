@@ -48,13 +48,13 @@ export function descendants(rows: ProcRow[], root: number): Set<number> {
   return found;
 }
 
-export type Sighting = { pid: number; command: string; ours: boolean };
+export type Sighting = { pid: number; command: string };
 
 export function sightings(rows: ProcRow[], root: number, runAgeSeconds: number): Sighting[] {
   const tree = descendants(rows, root);
   return rows
-    .filter((r) => r.pid !== process.pid && r.pid !== root && r.ageSeconds <= runAgeSeconds + 1 && computerUsePattern.test(r.command) && !isSearchTool(r.command))
-    .map((r) => ({ pid: r.pid, command: r.command.slice(0, 200), ours: tree.has(r.pid) }));
+    .filter((r) => tree.has(r.pid) && r.pid !== root && r.ageSeconds <= runAgeSeconds + 1 && computerUsePattern.test(r.command) && !isSearchTool(r.command))
+    .map((r) => ({ pid: r.pid, command: r.command.slice(0, 200) }));
 }
 
 export const computerUseReason = "computer use started";

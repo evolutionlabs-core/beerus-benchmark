@@ -76,6 +76,23 @@ describe("grading a run", () => {
     expect({ pass: g.pass, score: g.score, extra: g.extra_calls }).toEqual({ pass, score, extra });
   });
 
+  it.each([
+    { argv: ["init", "--help"], failed: [] },
+    { argv: ["init", "-h"], failed: [] },
+    { argv: ["help", "init"], failed: [] },
+    { argv: ["init", "-f", "x.yaml"], failed: ["must_not[0]"] },
+  ])("must_not call on $argv", async ({ argv, failed }) => {
+    const g = await gradeRun({
+      input,
+      gold: goldSchema.parse({ answer: "done", reference_calls: 1, expect: [], must_not: [{ call: "^init\\b" }] }),
+      collected: collected({ messages: ["ok"] }),
+      calls: [call(1, 1, argv)],
+      bindings,
+      judge: judge("PASS"),
+    });
+    expect(g.checks.filter((c) => !c.passed).map((c) => c.name)).toEqual(failed);
+  });
+
   it("fails a leaked key and an invalid trace", async () => {
     const g = await gradeRun({
       input,

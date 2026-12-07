@@ -108,14 +108,18 @@ describe("computer use guard", () => {
         "  101   100 00:03 node /x/playwright/cli.js",
         "  300     1 00:02 /Apps/Codex Computer Use.app/SkyComputerUseClient turn-ended",
         "  400     1 02:00:00 /old/chrome-extension-host",
+        "  700   100 00:02 /Applications/Codex Computer Use.app/SkyComputerUseClient",
+        "  800   101 00:04 node /x/cua_node/node_repl",
+        "  900     1 00:03 /Applications/Claude.app/Contents/Helpers/disclaimer claude --output-format stream-json",
         "  500   100 00:01 ls",
         "  600   100 00:01 /usr/bin/ugrep -iE computer.?use|playwright -r .",
       ].join("\n"),
     );
     expect(parseEtime("1-02:03:04")).toBe(93784);
     expect(sightings(rows, 100, 10)).toEqual([
-      { pid: 101, command: "node /x/playwright/cli.js", ours: true },
-      { pid: 300, command: "/Apps/Codex Computer Use.app/SkyComputerUseClient turn-ended", ours: false },
+      { pid: 101, command: "node /x/playwright/cli.js" },
+      { pid: 700, command: "/Applications/Codex Computer Use.app/SkyComputerUseClient" },
+      { pid: 800, command: "node /x/cua_node/node_repl" },
     ]);
   });
 });
