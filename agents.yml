@@ -1,13 +1,13 @@
 - id: claude-haiku
   cli: claude
   model: claude-haiku-5-5
-  run: [claude, -p, "{prompt}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions]
-  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions]
+  run: [claude, -p, "{prompt}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --disable-slash-commands, --no-chrome]
+  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --disable-slash-commands, --no-chrome]
 - id: claude-sonnet
   cli: claude
   model: claude-sonnet-5-5
-  run: [claude, -p, "{prompt}", --model, claude-sonnet-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions]
-  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-sonnet-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions]
+  run: [claude, -p, "{prompt}", --model, claude-sonnet-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --disable-slash-commands, --no-chrome]
+  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-sonnet-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --disable-slash-commands, --no-chrome]
 - id: opencode-deepseek
   cli: opencode
   model: opencode/deepseek-v4.1-flash-free
@@ -21,5 +21,5 @@
 - id: codex-reserve
   cli: codex
   model: gpt-reserve
-  run: [codex, exec, -m, gpt-reserve, --json, --skip-git-repo-check, --dangerously-bypass-approvals-and-sandbox, "{prompt}"]
-  resume: [codex, exec, resume, "{session}", -m, gpt-reserve, --json, --skip-git-repo-check, --dangerously-bypass-approvals-and-sandbox, "{prompt}"]
+  run: [codex, exec, -m, gpt-reserve, --json, --disable, apps, --disable, browser_use, --disable, browser_use_external, --disable, browser_use_full_cdp_access, --disable, computer_use, --disable, in_app_browser, --disable, plugins, --disable, remote_plugin, --disable, hooks, --disable, memories, --skip-git-repo-check, --dangerously-bypass-approvals-and-sandbox, "{prompt}"]
+  resume: [codex, exec, resume, "{session}", -m, gpt-reserve, --json, --disable, apps, --disable, browser_use, --disable, browser_use_external, --disable, browser_use_full_cdp_access, --disable, computer_use, --disable, in_app_browser, --disable, plugins, --disable, remote_plugin, --disable, hooks, --disable, memories, --skip-git-repo-check, --dangerously-bypass-approvals-and-sandbox, "{prompt}"]

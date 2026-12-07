@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { processTable, sightings } from "../guard.js";
 import { killGroup, run } from "../proc.js";
 import { parsers } from "./parsers.js";
 import type { Agent, AgentSpec, TurnRequest, TurnResult } from "./types.js";
@@ -12,6 +13,7 @@ function fill(template: string[], values: Record<string, string>): string[] {
 }
 
 const drainMs = 2000;
+const watchEveryMs = 1000;
 
 export class CliAgent implements Agent {
   constructor(readonly spec: AgentSpec) {}
@@ -47,14 +49,29 @@ export class CliAgent implements Agent {
       }, req.timeoutMs);
       child.stdout.on("data", (d) => (stdout += d.toString("utf8")));
       child.stderr.on("data", (d) => (stderr += d.toString("utf8")));
+      const seen = new Map<number, string>();
+      const watch = async () => {
+        if (!child.pid) return;
+        const age = Math.ceil((Date.now() - (req.runStartedAt ?? Date.now())) / 1000);
+        try {
+          for (const s of sightings(await processTable(), child.pid, age)) {
+            seen.set(s.pid, s.command);
+            if (s.ours) process.kill(s.pid, "SIGKILL");
+          }
+        } catch {
+          return;
+        }
+      };
+      const watcher = setInterval(() => void watch(), watchEveryMs);
       let finished = false;
       const finish = (exitCode: number, error?: string) => {
         if (finished) return;
         finished = true;
         clearTimeout(timer);
+        clearInterval(watcher);
         if (child.pid) killGroup(child.pid, "SIGKILL");
         const parsed = parsers[this.spec.cli](stdout.split("\n"));
-        resolve({ ...parsed, modelId: parsed.modelId ?? this.spec.model, timedOut, exitCode, stderr: stderr.slice(-2000), error });
+        void watch().then(() => resolve({ ...parsed, modelId: parsed.modelId ?? this.spec.model, timedOut, exitCode, stderr: stderr.slice(-2000), error, computerUse: [...seen.entries()].map(([pid, cmd]) => `${pid} ${cmd}`) }));
       };
       child.on("error", (err) => finish(127, err.message));
       child.on("exit", (code) => setTimeout(() => finish(code ?? 1), drainMs));

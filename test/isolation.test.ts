@@ -57,9 +57,65 @@ describe("invalid runs", () => {
   const call = (input: unknown) => [{ seq: 1, turn: 1, type: "tool_call" as const, body: {}, input }] as never;
 
   it("flags the repo path and the real binary in tool calls only", () => {
-    expect(invalidReason(call({ command: `cat ${repoRoot}/SPEC.md` }))).toBe(`a tool call touched the benchmark repo path (${repoRoot})`);
-    expect(invalidReason(call({ command: `${realBeerus()} get banks` }))).toBe(`the agent called the real binary by its full path (${realBeerus()})`);
-    expect(invalidReason([{ seq: 1, turn: 1, type: "message", input: repoRoot } as never])).toBeNull();
-    expect(invalidReason(call({ command: "beerus get banks" }))).toBeNull();
+    expect(invalidReason(call({ command: `cat ${repoRoot}/SPEC.md` }), 1)).toBe(`a tool call touched the benchmark repo path (${repoRoot})`);
+    expect(invalidReason(call({ command: `${realBeerus()} get banks` }), 1)).toBe(`the agent called the real binary by its full path (${realBeerus()})`);
+    expect(invalidReason([{ seq: 1, turn: 1, type: "message", input: repoRoot } as never], 0)).toBeNull();
+    expect(invalidReason(call({ command: "beerus get banks" }), 1)).toBeNull();
+  });
+
+  it.each([
+    { command: "beerus get banks", calls: 0, want: "beerus calls not captured" },
+    { command: "cd x && beerus customer create", calls: 0, want: "beerus calls not captured" },
+    { command: "/bin/zsh -lc \"beerus get banks\"", calls: 0, want: "beerus calls not captured" },
+    { command: "beerus get banks", calls: 2, want: null },
+    { command: "echo beerusfile", calls: 0, want: null },
+    { command: "ls", calls: 0, want: null },
+  ])("guards uncaptured calls: $command with $calls logged", ({ command, calls, want }) => {
+    expect(invalidReason(call({ command }), calls)).toBe(want);
+  });
+});
+
+describe("agent isolation", () => {
+  it("gives codex a private home with the auth copy and no mcp or plugins", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { codexIsolation } = await import("../harness/isolation.js");
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bench-iso-"));
+    const user = path.join(root, "user");
+    fs.mkdirSync(path.join(user, ".codex"), { recursive: true });
+    fs.writeFileSync(path.join(user, ".codex", "auth.json"), "{}");
+    fs.writeFileSync(path.join(user, ".codex", "config.toml"), '[mcp_servers.x]\ncommand = "x"\n');
+    const iso = codexIsolation(path.join(root, "run"), user);
+    const home = iso.env.CODEX_HOME as string;
+    expect(fs.statSync(path.join(home, "auth.json")).mode & 0o777).toBe(0o600);
+    const config = fs.readFileSync(path.join(home, "config.toml"), "utf8");
+    expect(config).not.toContain("mcp_servers");
+    expect(config).toContain("computer_use = false");
+    expect(config).toContain("plugins = false");
+    iso.cleanup();
+    expect(fs.existsSync(home)).toBe(false);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("computer use guard", () => {
+  it("finds new matching processes and marks the agent's own", async () => {
+    const { parsePs, parseEtime, sightings } = await import("../harness/guard.js");
+    const rows = parsePs(
+      [
+        "  100     1 05:00 codex exec go",
+        "  101   100 00:03 node /x/playwright/cli.js",
+        "  300     1 00:02 /Apps/Codex Computer Use.app/SkyComputerUseClient turn-ended",
+        "  400     1 02:00:00 /old/chrome-extension-host",
+        "  500   100 00:01 ls",
+        "  600   100 00:01 /usr/bin/ugrep -iE computer.?use|playwright -r .",
+      ].join("\n"),
+    );
+    expect(parseEtime("1-02:03:04")).toBe(93784);
+    expect(sightings(rows, 100, 10)).toEqual([
+      { pid: 101, command: "node /x/playwright/cli.js", ours: true },
+      { pid: 300, command: "/Apps/Codex Computer Use.app/SkyComputerUseClient turn-ended", ours: false },
+    ]);
   });
 });

@@ -9,6 +9,9 @@ import { collectTests } from "../grader/tests/index.js";
 import type { Judge } from "../grader/answer.js";
 import { asksQuestion } from "./asked.js";
 import { allowlistedEnv } from "./env.js";
+import { computerUseReason } from "./guard.js";
+import { isolate } from "./isolation.js";
+import { CliAgent } from "./agents/cli.js";
 import { secretEnvValues } from "./redact.js";
 import { installWrapper as writeWrapper } from "./wrapper.js";
 import { OracleAgent } from "./agents/oracle.js";
@@ -99,7 +102,9 @@ function pidsOf(file: string): number[] {
   return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => (JSON.parse(l) as { pid: number }).pid);
 }
 
-export function invalidReason(rows: TraceRow[]): string | null {
+const beerusCommand = /(^|[\s;&|("'`])beerus\s/;
+
+export function invalidReason(rows: TraceRow[], loggedCalls: number): string | null {
   const real = realBeerus();
   for (const row of rows) {
     if (row.type !== "tool_call") continue;
@@ -107,6 +112,8 @@ export function invalidReason(rows: TraceRow[]): string | null {
     if (text.includes(repoRoot)) return `a tool call touched the benchmark repo path (${repoRoot})`;
     if (text.includes(real)) return `the agent called the real binary by its full path (${real})`;
   }
+  const typedBeerus = rows.some((row) => row.type === "tool_call" && beerusCommand.test(JSON.stringify(row.input ?? "").replace(/\\n/g, "\n")));
+  if (typedBeerus && loggedCalls === 0) return "beerus calls not captured";
   return null;
 }
 
@@ -132,7 +139,12 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
   const callsFile = path.join(runDir, "calls.jsonl");
   const pidsFile = path.join(runDir, "pids.jsonl");
   writeWrapper(wrapperCopy, { realBinary: realBeerus(), callsFile, pidsFile });
-  const env = allowlistedEnv(wrapperCopy);
+  const dotfiles = path.join(runDir, "zdotdir");
+  fs.mkdirSync(dotfiles, { recursive: true });
+  const cliName = typeof opts.agent === "string" ? "oracle" : opts.agent instanceof CliAgent ? opts.agent.spec.cli : "other";
+  const isolation = isolate(cliName, runDir);
+  const env = allowlistedEnv(wrapperCopy, { ZDOTDIR: dotfiles, BASH_ENV: "", ENV: "", ...isolation.env });
+  const computerUse: string[] = [];
   let stack: Stack | undefined;
   let owned = false;
   let built: Built | undefined;
@@ -179,8 +191,9 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
         messages.push("");
         continue;
       }
-      const result = await agent.runTurn({ prompt: substitute(turn.say, refs), turn: i + 1, sessionId, workspace, env, timeoutMs: seconds(c.input.timeout) * 1000 });
+      const result = await agent.runTurn({ prompt: substitute(turn.say, refs), turn: i + 1, sessionId, workspace, env, timeoutMs: seconds(c.input.timeout) * 1000, runStartedAt: startedAt.getTime() });
       turnsSent++;
+      computerUse.push(...(result.computerUse ?? []));
       sessionId = result.sessionId ?? sessionId;
       modelId = result.modelId ?? modelId;
       tokensIn += result.tokensIn;
@@ -204,7 +217,12 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       if (result.exitCode !== 0) notes.push(`turn ${i + 1}: agent exited ${result.exitCode}: ${result.stderr.trim().slice(-200)}`);
     }
 
-    let invalid = invalidReason(rows);
+    let invalid = invalidReason(rows, calls.length);
+    if (computerUse.length > 0) {
+      invalid = computerUseReason;
+      notes.push(`computer use started: ${computerUse.join(" | ")}`);
+      console.error(`bench: ${c.id} ${agentName}: ${computerUseReason}: ${computerUse.join(" | ")}`);
+    }
     if (invalid === null && fs.existsSync(stack.stateDir)) {
       try {
         await stack.assertPorts();
@@ -247,6 +265,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
     };
     return { record, grade };
   } finally {
+    isolation.cleanup();
     for (const r of built?.receivers ?? []) await r.stop();
     const pids = await safePids(pidsOf(pidsFile));
     try {
