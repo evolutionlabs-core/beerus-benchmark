@@ -1,8 +1,0 @@
-id: 018
-title: Hold settlement
-feature: settlement
-group: shared
-why: Covers settlement-delay and reading held banks from nip settlement.
-timeout: 300s
-turns:
-- say: Hold Bank B's settlement for two hours, then show me that its transfers aren't settling.

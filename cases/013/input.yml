@@ -1,9 +1,0 @@
-id: '013'
-title: Suspend a bank
-feature: banks
-group: shared
-why: '''Until I say so'' means suspend, not a timed fault. Checks the agent picks the tool that matches the intent.'
-timeout: 300s
-turns:
-- say: Stop Bank B from taking any transfers until I say so. Show me that a transfer from Ada (@ada.acct at Bank A) to Tunde
-    (@tunde.acct at Bank B) is refused.

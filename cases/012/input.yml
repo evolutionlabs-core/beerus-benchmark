@@ -1,8 +1,9 @@
 id: '012'
 title: Create a microfinance bank
 feature: banks
-group: shared
-why: Needs --type microfinance and --settles-through, which are easy to miss.
-timeout: 300s
+group: fresh
+why: Beerus is stopped, so the agent must start it first. Then it needs --type microfinance and --settles-through, which are
+  easy to miss.
+timeout: 600s
 turns:
 - say: Add a microfinance bank called Lapo MFB that settles through Bank A.

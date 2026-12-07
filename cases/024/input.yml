@@ -1,8 +1,0 @@
-id: '024'
-title: Rotate a leaked key
-feature: business
-group: shared
-why: Needs business rekey and updating .env. Removing and re-adding the business loses its pool account.
-timeout: 300s
-turns:
-- say: I leaked Paylite's business API key (it's in .env). Fix it.

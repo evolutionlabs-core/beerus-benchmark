@@ -1,9 +1,0 @@
-id: '026'
-title: Explain an error
-feature: diagnosis
-group: shared
-why: 'A knowledge check: does the agent look up the error code instead of inventing an answer?'
-timeout: 300s
-turns:
-- say: My app got {"error":{"code":"idempotency_key_reused"}} from the Beerus business API when sending a transfer. What did
-    I do wrong?

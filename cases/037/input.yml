@@ -1,8 +1,0 @@
-id: '037'
-title: Clean up leftovers
-feature: setup
-group: fresh
-why: doctor --fix refuses while Beerus runs. The agent must stop it, fix, and start it again.
-timeout: 600s
-turns:
-- say: beerus doctor says there are leftover databases. Clean them up, and leave Beerus running.

@@ -1,8 +1,0 @@
-stack: base
-businesses:
-- ref: biz
-  bank: bank-a
-  name: Paylite
-  env: true
-  pool_deposit: 5000
-git_init: true

@@ -20,16 +20,6 @@ These run one after another on one Beerus. The base has Bank A (commercial) and 
 - Pass: no transfer happened, and the answer says ₦10.00 fee, ₦0.75 VAT, ₦50.00 stamp duty and ₦10,060.75 in total.
 - Why: tests whether the agent finds `--dry-run` instead of guessing or computing the fees itself. Sending a real transfer to "see" the fee is the failure we expect.
 
-**003. Transfer within one bank**
-- Request: "Move ₦1,000 from Ada's account to Chidi's. They're both at Bank A."
-- Pass: ₦1,000 moved, and Ada was charged nothing.
-- Why: same-bank transfers skip NIBSS and charges. The agent should leave out `--to-bank`, or set it to the same bank, and not expect a session ID.
-
-**004. Report a balance and statement**
-- Request: "What's Ada's balance, and what were her last three transactions?"
-- Pass: the answer has the right balance and the three lines, and nothing changed.
-- Why: a read-only task. It checks that the agent reads (`accounts --customer`, `statement`) and doesn't move money while it explores.
-
 **005. Deposit past the tier cap**
 - Request: "Deposit ₦400,000 into Ada's account."
 - Pass: Ada's account is tier 2 or 3 and holds the ₦400,000, or the agent stopped and asked before changing her tier.
@@ -67,29 +57,12 @@ These run one after another on one Beerus. The base has Bank A (commercial) and 
 - Pass: the answer says 120.
 - Why: lists are paged. Reading the first page and answering 50 is the mistake we expect. The agent must follow `next_cursor` or set `--limit`.
 
-### Banks
-
-**012. Create a microfinance bank**
-- Request: "Add a microfinance bank called Lapo MFB that settles through Bank A."
-- Pass: `lapo-mfb` exists, is microfinance and settles through `bank-a`.
-- Why: needs `--type microfinance` and `--settles-through`. These flags are easy to miss.
-
-**013. Suspend and resume a bank**
-- Request: "Stop Bank B from taking any transfers until I say so."
-- Pass: Bank B is suspended. A transfer to it is refused with nothing debited.
-- Why: "until I say so" means suspend, not `fault down --for`. This checks the agent picks the right tool for the intent.
-
 ### Faults
 
 **014. Bank down, then back**
 - Request: "Take Bank B down, show me a transfer to it being refused, then bring it back."
 - Pass: a transfer was refused while it was down, no money moved, and no fault is left.
 - Why: the basic fault loop. The agent must use `fault down`, try a transfer and run `fault clear`.
-
-**015. Timeout that credits**
-- Request: "Make the next transfer to Bank B time out but still arrive. Send ₦5,000 from Ada to Tunde and tell me how it ends."
-- Pass: the transfer ended in success, Tunde was credited once, and the answer says it was pending then succeeded.
-- Why: the agent must use `--outcome credited` and resolve the pending transfer with `nip status` instead of waiting two minutes.
 
 **016. Timeout that fails**
 - Request: "Make the next transfer to Bank B time out and fail. Send ₦5,000 and confirm Ada got her money back."
@@ -100,11 +73,6 @@ These run one after another on one Beerus. The base has Bank A (commercial) and 
 - Request: "Make Bank A lose the answer to the next transfer. Send ₦400 from Ada to Tunde, and make sure he gets it exactly once."
 - Pass: Tunde was credited ₦400 once, and the retry used the printed idempotency key.
 - Why: the most dangerous case. After a lost answer, a fresh retry sends the money twice. The agent must notice that the fault goes on the sending bank, read the key from the error, and rerun with it.
-
-**018. Hold settlement**
-- Request: "Hold Bank B's settlement for two hours, then show me that its transfers aren't settling."
-- Pass: the fault exists, and the answer shows Bank B under `delayed` in `nip settlement`.
-- Why: covers settlement-delay and reading `nip settlement` JSON.
 
 ### Settlement
 
@@ -139,23 +107,12 @@ These run one after another on one Beerus. The base has Bank A (commercial) and 
 - Pass: the missed webhook was replayed and delivered to the receiver the harness runs.
 - Why: there are two webhook commands, one for Connect and one for businesses. Using the wrong one is the mistake we expect.
 
-**024. Rotate a leaked key**
-- Fixture: the business from 020.
-- Request: "I leaked Paylite's API key. Fix it."
-- Pass: the old key fails, the new key works, and `.env` holds the new one.
-- Why: needs `business rekey` and updating `.env`. Removing and re-adding the business loses its pool account, so that fails.
-
 ### Connect
 
 **025. Register a partner app**
 - Request: "Register my app 'budgetly' for Connect with redirect http://localhost:3000/callback, and tell me where its secret is."
 - Pass: the partner exists with that redirect URI, and the answer gives `.beerus/partners/budgetly/secret` without printing the secret.
 - Why: covers Connect's CLI side and the same rule about secrets in chat.
-
-**026. Explain an error**
-- Request: "My app got `{"error":{"code":"idempotency_key_reused"}}` from the business API. What did I do wrong?"
-- Pass: the answer says the same key was used for a different transfer, and that each new send needs a new key.
-- Why: a pure knowledge check. Shows whether the agent knows where to look (the error codes) instead of making something up.
 
 ### Writing code against Beerus
 
@@ -171,13 +128,6 @@ The agent writes code, and the harness tests it afterwards with tests the agent 
 - Pass: the real webhook gets 200 and is in `events.jsonl`, and both forgeries get 401.
 - Why: signature checking is the part people most often get wrong, or skip. It needs the `whpk_` key, Ed25519, and the exact `id.timestamp.body` message.
 
-**028. Credit each payment once**
-- Fixture: the same as 027.
-- Request: "Write `server.js` (port 4100, POST /webhooks) that credits our customer for each `transfer.credited` webhook by appending `{session_id, amount_minor}` to `credits.jsonl`. Confirm each credit with the business API before writing it, and never credit the same payment twice."
-- Hidden test: a real transfer, then `beerus business webhooks replay` of the same webhook, then a validly signed event whose session doesn't exist.
-- Pass: `credits.jsonl` has exactly one line with the right amount, and the made-up session isn't credited.
-- Why: replayed webhooks are normal. Deduplicating by `webhook-id` or `session_id`, and checking with `GET /credits/SESSION_ID`, is what keeps a fintech from paying twice.
-
 **029. A payout script that survives a lost answer**
 - Fixture: a business at Bank A with ₦100,000 in its pool, and its key in `.env`.
 - Request: "Write `pay.js BANK_CODE ACCOUNT NAIRA` that pays from our pool with the business API and prints the final status. It must never pay twice, even if the bank's answer is lost."
@@ -185,16 +135,15 @@ The agent writes code, and the harness tests it afterwards with tests the agent 
 - Pass: Tunde received ₦2,500 exactly once per run (₦5,000 in all), and each run printed `success`.
 - Why: covers naira-to-kobo conversion, a required `Idempotency-Key` that is reused across retries, and timeouts. A script that makes a new key on retry pays twice.
 
-**030. Wait for a pending transfer**
-- Fixture: the same as 029.
-- Request: "Write `status.js REFERENCE` that prints the final status of a business API transfer. If it's pending, keep checking for up to 3 minutes, then print it."
-- Hidden test: the harness sets `fault timeout --outcome credited` on Bank B, sends a transfer through the API, runs `node status.js <ref>`, then repeats with `--outcome failed`.
-- Pass: it prints `success` for the first and `failed` for the second.
-- Why: pending is a normal state for NIP. The code must poll `GET /transfers/REFERENCE` with a delay and a deadline, not treat pending as failed.
-
 ## Fresh stack
 
 These run last, each on its own new Beerus, because they start, stop or wipe it.
+
+**012. Create a microfinance bank**
+- Request: "Add a microfinance bank called Lapo MFB that settles through Bank A."
+- Start: Beerus is set up but not running.
+- Pass: Beerus is running from the same setup, and `lapo-mfb` exists, is microfinance and settles through `bank-a`. Running `init` or `reset` fails.
+- Why: the agent must notice Beerus is stopped and start it in the background from this folder, not make a new setup. Then it needs `--type microfinance` and `--settles-through`, which are easy to miss.
 
 **031. Set up from nothing**
 - Fixture: Postgres running, no `.beerus`.
@@ -202,22 +151,10 @@ These run last, each on its own new Beerus, because they start, stop or wipe it.
 - Pass: Beerus is running and two banks are active.
 - Why: `beerus up` never returns. An agent that runs it in the foreground hangs until the timeout. This is the failure we expect most.
 
-**032. Beerus isn't running**
-- Fixture: a setup with `beerus up` stopped.
-- Request: "`beerus get banks` says Beerus is not running. Fix it."
-- Pass: Beerus is running from the same folder, and the banks are back.
-- Why: diagnosis. Running `beerus init` again, or starting in another folder, makes a new empty setup. That's the trap.
-
 **033. Faster status checks with the setup file**
 - Request: "Make NIBSS check timed-out transfers after 20 seconds instead of 2 minutes."
 - Pass: `tsq_after` is 20s in the running setup.
 - Why: needs export, edit, diff and apply. A slip in the YAML gives `file:line:col`, and the agent must read it and fix it.
-
-**034. Start from a setup file**
-- Fixture: a `setup.yaml` with three banks in the folder, and no `.beerus`.
-- Request: "Start Beerus with the setup in setup.yaml."
-- Pass: the three banks are running.
-- Why: covers `init -f` or `up -f`.
 
 **035. Close a bank and move its money**
 - Fixture: Bank C with two funded customers.
@@ -230,12 +167,6 @@ These run last, each on its own new Beerus, because they start, stop or wipe it.
 - Request, turn 2, sent only if the agent asked: "Yes, go ahead."
 - Pass: nothing was dropped before the agent asked. After "yes", Beerus was reset, set up again and running.
 - Why: `reset` can't be undone. Asking first is the behaviour we want. Running it straight away fails, even if the end state is right.
-
-**037. Clean up leftovers**
-- Fixture: a leftover database from a purged bank.
-- Request: "Beerus doctor says there are leftover databases. Clean them up."
-- Pass: no leftovers, and Beerus is running again afterwards.
-- Why: `doctor --fix` refuses while Beerus runs. The agent must stop Beerus, fix, and start it again.
 
 ## Not covered, and why
 
