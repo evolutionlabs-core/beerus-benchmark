@@ -11,6 +11,8 @@ function fill(template: string[], values: Record<string, string>): string[] {
   }));
 }
 
+const drainMs = 2000;
+
 export class CliAgent implements Agent {
   constructor(readonly spec: AgentSpec) {}
 
@@ -45,13 +47,17 @@ export class CliAgent implements Agent {
       }, req.timeoutMs);
       child.stdout.on("data", (d) => (stdout += d.toString("utf8")));
       child.stderr.on("data", (d) => (stderr += d.toString("utf8")));
+      let finished = false;
       const finish = (exitCode: number, error?: string) => {
+        if (finished) return;
+        finished = true;
         clearTimeout(timer);
         if (child.pid) killGroup(child.pid, "SIGKILL");
         const parsed = parsers[this.spec.cli](stdout.split("\n"));
         resolve({ ...parsed, modelId: parsed.modelId ?? this.spec.model, timedOut, exitCode, stderr: stderr.slice(-2000), error });
       };
       child.on("error", (err) => finish(127, err.message));
+      child.on("exit", (code) => setTimeout(() => finish(code ?? 1), drainMs));
       child.on("close", (code) => finish(code ?? 1));
     });
   }

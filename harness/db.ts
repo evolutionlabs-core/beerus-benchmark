@@ -4,6 +4,7 @@ import pg from "pg";
 import type { CallRow } from "../grader/checks/types.js";
 import type { Grade } from "../grader/grade.js";
 import { adminDatabaseUrl, databaseUrl, migrationsDir } from "./paths.js";
+import { redactDeep, redactText } from "./redact.js";
 import type { RunRecord } from "./runner.js";
 
 export type BatchRow = {
@@ -66,13 +67,13 @@ export async function insertRun(db: pg.Client, r: RunRecord): Promise<void> {
   await db.query(
     `INSERT INTO runs (id, batch_id, case_id, agent_id, model_id, agent_version, trial, skill, started_at, ended_at, exit, turns_sent, tokens_in, tokens_out, final_message, bindings, collected)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-    [r.id, r.batchId, r.caseId, r.agentId, r.modelId, r.agentVersion, r.trial, r.skill, r.startedAt, r.endedAt, r.exit, r.turnsSent, r.tokensIn, r.tokensOut, r.finalMessage, JSON.stringify(r.bindings), JSON.stringify(r.collected)],
+    [r.id, r.batchId, r.caseId, r.agentId, r.modelId, r.agentVersion, r.trial, r.skill, r.startedAt, r.endedAt, r.exit, r.turnsSent, r.tokensIn, r.tokensOut, r.finalMessage, JSON.stringify(redactDeep(r.bindings, r.secrets)), JSON.stringify(r.collected)],
   );
   for (const c of r.calls) {
-    await db.query("INSERT INTO calls (run_id, seq, turn, at, argv, exit_code, duration_ms, stdout, stderr) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [r.id, c.seq, c.turn, c.at, c.argv, c.exit_code, c.duration_ms, c.stdout, c.stderr]);
+    await db.query("INSERT INTO calls (run_id, seq, turn, at, argv, exit_code, duration_ms, stdout, stderr) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [r.id, c.seq, c.turn, c.at, c.argv.map((a) => redactText(a, r.secrets)), c.exit_code, c.duration_ms, redactText(c.stdout, r.secrets), redactText(c.stderr, r.secrets)]);
   }
   for (const t of r.trace) {
-    await db.query("INSERT INTO traces (run_id, seq, turn, type, body) VALUES ($1,$2,$3,$4,$5)", [r.id, t.seq, t.turn, t.type, JSON.stringify(t.body)]);
+    await db.query("INSERT INTO traces (run_id, seq, turn, type, body) VALUES ($1,$2,$3,$4,$5)", [r.id, t.seq, t.turn, t.type, JSON.stringify(redactDeep(t.body, r.secrets))]);
   }
 }
 

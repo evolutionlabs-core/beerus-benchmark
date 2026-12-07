@@ -146,7 +146,7 @@ Wherever a check needs a number from the fixture, it reads `bindings.json`, so n
 
 These run after the agent exits, in the workspace, with the agent's files. The agent never sees them.
 
-- **`webhook_signature`:** start `node server.js`, make a real NIP transfer to the pool, then send a copy with the body changed and a copy with an old signature. Expect 200, 401 and 401, and the real event in `events.jsonl`.
+- **`webhook_signature`:** start `node server.js`, make a real NIP transfer to the pool, then send three forgeries: the body changed, an invalid signature, and no headers. Expect 200 for the real event and 401 for each forgery, and only the real event in `events.jsonl`.
 - **`credit_once`:** a real transfer, a `beerus business webhooks replay`, then a validly signed event with a made-up session. Expect exactly one line in `credits.jsonl`. The harness signs the fake event with the bank's real webhook key, read from the bank's state folder.
 - **`payout_idempotent`:** set `fault drop-response` on Bank A, run `node pay.js CODE ACCT 2500`, clear the fault and run it again. Expect +₦5,000 in all, two `success` prints, and two transfers.
 - **`pending_status`:** time out a transfer with `--outcome credited`, run `node status.js REF` and expect `success`. Repeat with `--outcome failed` and expect `failed`.
