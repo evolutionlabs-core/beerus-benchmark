@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+const realBinary = process.env.AGENTBENCH_REAL_BEERUS;
+const callsFile = process.env.AGENTBENCH_CALLS;
+const pidsFile = process.env.AGENTBENCH_PIDS;
+const upReadyLine = "Press Ctrl+C to stop.";
+const upWaitMs = 120000;
+const logLimit = 262144;
+
+if (!realBinary || !callsFile) {
+  process.stderr.write("beerus wrapper: AGENTBENCH_REAL_BEERUS and AGENTBENCH_CALLS must be set\n");
+  process.exit(70);
+}
+
+function clip(text) {
+  if (text.length <= logLimit) return text;
+  return text.slice(0, logLimit) + `\n[clipped ${text.length - logLimit} characters]`;
+}
+
+function record(entry) {
+  fs.appendFileSync(callsFile, JSON.stringify(entry) + "\n");
+}
+
+function withInitPorts(argv) {
+  const raw = process.env.AGENTBENCH_INIT_FLAGS;
+  if (argv[0] !== "init" || !raw) return { argv, injected: [] };
+  const flags = JSON.parse(raw);
+  const out = [...argv];
+  const injected = [];
+  for (let i = 0; i < flags.length; i += 2) {
+    const name = flags[i];
+    const present = argv.some((a) => a === name || a.startsWith(name + "="));
+    if (present) continue;
+    out.push(name, flags[i + 1]);
+    injected.push(name, flags[i + 1]);
+  }
+  return { argv: out, injected };
+}
+
+function runUp(argv, started) {
+  const logPath = path.join(path.dirname(callsFile), `up-${process.pid}.log`);
+  const fd = fs.openSync(logPath, "a");
+  const child = spawn(realBinary, argv, { detached: true, stdio: ["ignore", fd, fd], cwd: process.cwd(), env: process.env });
+  let exited = null;
+  child.on("exit", (code, signal) => {
+    exited = code ?? 128 + (signal ? 15 : 0);
+  });
+  if (pidsFile) fs.appendFileSync(pidsFile, JSON.stringify({ pid: child.pid, cwd: process.cwd(), at: new Date().toISOString() }) + "\n");
+  const read = () => fs.readFileSync(logPath, "utf8");
+  const finish = (code) => {
+    const text = read();
+    process.stdout.write(text);
+    record({ at: new Date(started).toISOString(), argv: argv, cwd: process.cwd(), exit_code: code, duration_ms: Date.now() - started, stdout: clip(text), stderr: "", detached_pid: child.pid });
+    child.unref();
+    process.exit(code);
+  };
+  const timer = setInterval(() => {
+    if (exited !== null) {
+      clearInterval(timer);
+      finish(exited);
+    } else if (read().includes(upReadyLine)) {
+      clearInterval(timer);
+      finish(0);
+    } else if (Date.now() - started > upWaitMs) {
+      clearInterval(timer);
+      finish(0);
+    }
+  }, 200);
+}
+
+function runThrough(argv, injected, started) {
+  const child = spawn(realBinary, argv, { stdio: ["inherit", "pipe", "pipe"], env: process.env });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (d) => {
+    stdout += d.toString("utf8");
+    process.stdout.write(d);
+  });
+  child.stderr.on("data", (d) => {
+    stderr += d.toString("utf8");
+    process.stderr.write(d);
+  });
+  child.on("error", (err) => {
+    process.stderr.write(`beerus wrapper: ${err.message}\n`);
+    record({ at: new Date(started).toISOString(), argv: process.argv.slice(2), cwd: process.cwd(), exit_code: 127, duration_ms: Date.now() - started, stdout: "", stderr: err.message });
+    process.exit(127);
+  });
+  child.on("close", (code, signal) => {
+    const exit = code ?? 128 + (signal === "SIGINT" ? 2 : 15);
+    const entry = { at: new Date(started).toISOString(), argv: process.argv.slice(2), cwd: process.cwd(), exit_code: exit, duration_ms: Date.now() - started, stdout: clip(stdout), stderr: clip(stderr) };
+    if (injected.length > 0) entry.injected = injected;
+    record(entry);
+    process.exit(exit);
+  });
+  for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
+}
+
+const started = Date.now();
+const original = process.argv.slice(2);
+const { argv, injected } = withInitPorts(original);
+if (original[0] === "up" && !original.includes("--help") && !original.includes("-h")) runUp(original, started);
+else runThrough(argv, injected, started);

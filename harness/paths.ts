@@ -1,0 +1,64 @@
+import { execFileSync } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const wrapperDir = path.join(repoRoot, "harness", "bin");
+export const resultsDir = path.join(repoRoot, "results");
+export const baseSetupFile = path.join(repoRoot, "base", "setup.yaml");
+export const agentsFile = path.join(repoRoot, "agents.yml");
+export const defaultCasesDir = path.join(repoRoot, "cases");
+export const migrationsDir = path.join(repoRoot, "db", "migrations");
+
+export const benchTmp = path.join(os.tmpdir(), "agentbench");
+export const sharedWorkspace = path.join(benchTmp, "ws");
+export const runsRoot = path.join(benchTmp, "runs");
+
+export function freshWorkspace(caseId: string): string {
+  return path.join(benchTmp, `fresh-${caseId}`);
+}
+
+export const portRange = { min: 18400, max: 18490 };
+
+export const stackPorts = {
+  partner: 18410,
+  control: 18470,
+  nibss: 18471,
+  cbn: 18472,
+  widget: 18473,
+  health: 18474,
+  connectControl: 18475,
+} as const;
+
+export function initPortFlags(): string[] {
+  return [
+    "--control-port", String(stackPorts.control),
+    "--nibss-port", String(stackPorts.nibss),
+    "--cbn-port", String(stackPorts.cbn),
+    "--partner-port", String(stackPorts.partner),
+    "--widget-port", String(stackPorts.widget),
+    "--health-port", String(stackPorts.health),
+    "--connect-control-port", String(stackPorts.connectControl),
+  ];
+}
+
+export function realBeerus(): string {
+  const fromEnv = process.env.AGENTBENCH_REAL_BEERUS;
+  if (fromEnv) return fromEnv;
+  const found = execFileSync("which", ["-a", "beerus"], { encoding: "utf8" })
+    .split("\n")
+    .map((p) => p.trim())
+    .filter((p) => p !== "" && !p.startsWith(wrapperDir));
+  const first = found[0];
+  if (!first) throw new Error("no beerus binary on PATH; install beerus or set AGENTBENCH_REAL_BEERUS");
+  return first;
+}
+
+export function databaseUrl(): string {
+  return process.env.AGENTBENCH_DATABASE_URL ?? process.env.BEERUS_DATABASE_URL ?? "postgres:///agentbench";
+}
+
+export function adminDatabaseUrl(): string {
+  return process.env.AGENTBENCH_ADMIN_URL ?? "postgres:///postgres";
+}
