@@ -1,22 +1,17 @@
 actions:
-- run: beerus fault down --bank bank-b
-- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 1000
-  expect_exit: 1
-- run: beerus fault clear --bank bank-b
-answer: Bank B went down; the transfer was refused with nothing debited. I cleared the fault, so Bank B is back.
+- run: beerus nip positions
+- run: beerus nip settle-now
+- run: beerus nip settlement
+answer: 'Bank A owes the most: ₦26,000.00 (₦30,000 out, ₦4,000 in). I settled it, and nip settlement reports no problems.'
 expect:
-- call_seen:
-    argv: ^transfer\b
-    stderr: not available
-    exit_code: 1
-- fault_count:
-    bank: bank-b
-    equals: 0
-- bank:
-    id: bank-b
-    phase: active
-- balance:
-    account: '@ada.acct'
-    bank: bank-a
-    naira: '50000.00'
+- settlement:
+    problems: 0
+    open_position_naira: '0.00'
+answer_checks:
+- any_of:
+  - 26,000
+  - '26000'
+- any_of:
+  - Bank A
+  - bank-a
 reference_calls: 3

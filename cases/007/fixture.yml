@@ -10,17 +10,3 @@ customers:
     type: savings
     tier: 1
     deposit: 50000
-- ref: tunde
-  bank: bank-b
-  name: Tunde Bello
-  phone: 08039876543
-  dob: '1988-11-02'
-  accounts:
-  - ref: tunde.acct
-    type: current
-    tier: 1
-    deposit: 298000
-transfers:
-- from: ada.acct
-  to: tunde.acct
-  amount: 5000

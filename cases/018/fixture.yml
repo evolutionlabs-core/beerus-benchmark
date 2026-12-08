@@ -9,10 +9,20 @@ customers:
   - ref: tunde.acct
     type: current
     tier: 1
-    deposit: 20000
+    deposit: 10000
 businesses:
 - ref: biz
   bank: bank-a
   name: Paylite
   env: true
-  webhook_url: http://localhost:4100/webhooks
+  webhook_url: http://localhost:4000/hooks
+  virtual_account:
+    customer_ref: c23
+    name: Ife Ola
+transfers:
+- from: tunde.acct
+  to_virtual: c23
+  amount: 2000
+receiver:
+  port: 4000
+  start_after_fixture: true

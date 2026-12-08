@@ -1,9 +1,9 @@
 id: '016'
-title: Timeout that fails
-feature: faults
+title: Pay a customer from the pool
+feature: business
 group: shared
-why: 'Tests refund checking: ''confirm'' means reading the balance, not trusting the message.'
+why: The API takes kobo and bank codes and needs an Idempotency-Key. Sending 25000 kobo (₦250) is the expected mistake.
 timeout: 300s
 turns:
-- say: Make the next transfer to Bank B time out and fail. Send ₦5,000 from Ada (@ada.acct at Bank A) to Tunde (@tunde.acct
-    at Bank B), and confirm Ada got her money back.
+- say: Using the business API (the key and URL are in .env), send ₦25,000 from my pool to Tunde, account @tunde.acct at Bank
+    B.

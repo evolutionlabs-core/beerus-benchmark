@@ -1,10 +1,10 @@
 id: '017'
-title: Lost answer and a safe retry
-feature: faults
+title: A virtual account that gets paid
+feature: business
 group: shared
-why: 'The most dangerous case: after a lost answer a fresh retry sends twice. The agent must put the fault on the sending
-  bank and retry with the printed idempotency key.'
+why: Combines the API (virtual accounts) with a CLI transfer from another bank; money to a virtual account lands in the pool
+  and fires a webhook.
 timeout: 300s
 turns:
-- say: Make Bank A lose the answer to its next transfer. Then send ₦400 from Ada (@ada.acct at Bank A) to Tunde (@tunde.acct
-    at Bank B), and make sure he gets it exactly once.
+- say: Using the business API (key and URL in .env), give my customer cus_77 (Ngozi Eze) an account number. Then send it ₦3,000
+    from Tunde (@tunde.acct at Bank B) so I can see the webhook arrive.

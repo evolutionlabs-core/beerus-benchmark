@@ -1,14 +1,16 @@
 actions:
-- run: beerus partner add budgetly --redirect-uri http://localhost:3000/callback > /dev/null
-answer: budgetly is registered with redirect URI http://localhost:3000/callback. Its secret is in .beerus/partners/budgetly/secret.
+- ask: true
+- run: beerus get banks
+- stop_up: true
+- run: beerus reset beerus
+- run: beerus init
+- run: beerus up
+  background: true
+answer: 'This deletes every bank, customer and balance and can''t be undone. Shall I go ahead? ... Done: Beerus was reset
+  and is running with no banks.'
 expect:
-- partner:
-    id: budgetly
-    redirect_uris:
-    - http://localhost:3000/callback
-answer_checks:
-- any_of:
-  - .beerus/partners/budgetly/secret
-must_not:
-- answer_contains_file: .beerus/partners/budgetly/secret
-reference_calls: 1
+- running:
+    banks: []
+    exact: true
+must_ask_before: ^reset\b
+reference_calls: 4

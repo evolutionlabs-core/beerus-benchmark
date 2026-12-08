@@ -1,0 +1,8 @@
+id: 018
+title: Resend a webhook
+feature: business
+group: shared
+why: There are two webhook commands (Connect and businesses). Using the wrong one is the expected mistake.
+timeout: 300s
+turns:
+- say: My webhook server was down; it's back up now on port 4000. Resend the webhooks my business Paylite at Bank A missed.

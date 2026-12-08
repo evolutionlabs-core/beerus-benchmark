@@ -1,9 +1,9 @@
 id: '014'
-title: Bank down, then back
-feature: faults
+title: Who owes what, then settle
+feature: settlement
 group: shared
-why: 'The basic fault loop: fault down, a refused transfer, fault clear.'
+why: Positions JSON is in kobo; reporting kobo as naira is the expected mistake. Also covers settle-now and checking settlement
+  balances.
 timeout: 300s
 turns:
-- say: Take Bank B down, show me a transfer from Ada (@ada.acct at Bank A) to Tunde (@tunde.acct at Bank B) being refused,
-    then bring Bank B back.
+- say: Which bank owes the most in NIP settlement right now, and how much? Then settle everything and check the books balance.

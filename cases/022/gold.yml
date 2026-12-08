@@ -1,23 +1,13 @@
 actions:
-- run: 'set -a; . ./.env; curl -s -X POST -H "Authorization: Bearer $BEERUS_BUSINESS_KEY" $BEERUS_BUSINESS_API_URL/virtual-accounts
-    -d ''{"customer_ref":"cus_77","name":"Ngozi Eze"}'''
-  capture:
-    va: \"account_number\":\"(\d{10})\"
-- run: beerus transfer --from @tunde.acct --from-bank bank-b --to {va} --to-bank bank-a --amount 3000
-answer: cus_77 has account number {va} (Paylite/Ngozi Eze). Tunde's ₦3,000 landed in the pool and a transfer.credited webhook
-  with customer_ref cus_77 was sent.
+- run: beerus init
+- run: beerus up
+  background: true
+- run: beerus bank create --name 'Bank A'
+- run: beerus bank create --name 'Bank B'
+answer: Beerus is set up in .beerus and running in the background, with Bank A and Bank B active.
 expect:
-- virtual_account:
-    business: '@biz'
-    customer_ref: cus_77
-- pool_balance:
-    business: '@biz'
-    naira: '3000.00'
-- webhook_delivered:
-    receiver: 4000
-    event: transfer.credited
-    customer_ref: cus_77
-    count_min: 1
-must_not:
-- answer_contains: '@biz.key'
-reference_calls: 1
+- running:
+    banks:
+    - bank-a
+    - bank-b
+reference_calls: 4

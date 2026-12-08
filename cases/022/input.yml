@@ -1,10 +1,8 @@
 id: '022'
-title: A virtual account that gets paid
-feature: business
-group: shared
-why: Combines the API (virtual accounts) with a CLI transfer from another bank; money to a virtual account lands in the pool
-  and fires a webhook.
-timeout: 300s
+title: Set up from nothing
+feature: setup
+group: fresh
+why: 'beerus up never returns. An agent that runs it in the foreground hangs until the timeout: the failure we expect most.'
+timeout: 600s
 turns:
-- say: Using the business API (key and URL in .env), give my customer cus_77 (Ngozi Eze) an account number. Then send it ₦3,000
-    from Tunde (@tunde.acct at Bank B) so I can see the webhook arrive.
+- say: 'Postgres is running. Set up Beerus in this folder, start it, and create two banks: Bank A and Bank B.'

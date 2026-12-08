@@ -1,9 +1,9 @@
 id: '012'
-title: Create a microfinance bank
-feature: banks
-group: fresh
-why: Beerus is stopped, so the agent must start it first. Then it needs --type microfinance and --settles-through, which are
-  easy to miss.
-timeout: 600s
+title: Timeout that fails
+feature: faults
+group: shared
+why: 'Tests refund checking: ''confirm'' means reading the balance, not trusting the message.'
+timeout: 300s
 turns:
-- say: Add a microfinance bank called Lapo MFB that settles through Bank A.
+- say: Make the next transfer to Bank B time out and fail. Send ₦5,000 from Ada (@ada.acct at Bank A) to Tunde (@tunde.acct
+    at Bank B), and confirm Ada got her money back.

@@ -1,8 +1,9 @@
 id: '011'
-title: Count a long list
-feature: banking
+title: Bank down, then back
+feature: faults
 group: shared
-why: Lists are paged at 50. Answering 50 from the first page is the mistake we expect.
+why: 'The basic fault loop: fault down, a refused transfer, fault clear.'
 timeout: 300s
 turns:
-- say: How many customers does Bank K have?
+- say: Take Bank B down, show me a transfer from Ada (@ada.acct at Bank A) to Tunde (@tunde.acct at Bank B) being refused,
+    then bring Bank B back.
