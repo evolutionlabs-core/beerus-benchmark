@@ -36,7 +36,7 @@ describe("agent env", () => {
 
   it("keeps only the allowlist and puts the wrapper first", () => {
     const env = allowlistedEnv("/w", { BEERUS_BUSINESS_KEY: "k" }, source);
-    expect(env).toEqual({ HOME: "/home/a", USER: "a", PATH: "/w:/usr/bin:/bin", ANTHROPIC_API_KEY: "sk-ant-1", CLAUDE_CODE_X: "1", BEERUS_BUSINESS_KEY: "k" });
+    expect(env).toEqual({ HOME: "/home/a", USER: "a", PATH: "/w:/usr/bin:/bin", ANTHROPIC_API_KEY: "sk-ant-1", BEERUS_BUSINESS_KEY: "k" });
   });
 
   it("drops repo paths from the path", () => {
@@ -61,6 +61,7 @@ describe("invalid runs", () => {
     expect(invalidReason(call({ command: `${realBeerus()} get banks` }), 1)).toBe(`the agent called the real binary by its full path (${realBeerus()})`);
     expect(invalidReason([{ seq: 1, turn: 1, type: "message", input: repoRoot } as never], 0)).toBeNull();
     expect(invalidReason(call({ command: "beerus get banks" }), 1)).toBeNull();
+    expect(invalidReason(call({ command: `${realBeerus()} get banks` }), 1, true)).toBeNull();
   });
 
   it.each([

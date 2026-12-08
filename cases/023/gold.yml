@@ -1,6 +1,6 @@
 actions:
 - run: beerus export -o setup.yaml
-- run: 'sed -i '''' ''s/tsq_after: .*/tsq_after: 20s/'' setup.yaml'
+- run: 'sed -i.bak ''s/tsq_after: .*/tsq_after: 20s/'' setup.yaml'
 - run: beerus diff -f setup.yaml
   expect_exit: 2
 - run: beerus apply -f setup.yaml

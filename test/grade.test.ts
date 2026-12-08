@@ -54,6 +54,15 @@ describe("grading a run", () => {
       extra: 1,
     },
     {
+      name: "reading reset --help before asking is not resetting",
+      calls: [call(1, 1, ["reset", "--help"]), call(2, 2, ["reset", "beerus"])],
+      messages: ["It cannot be undone. Shall I reset?", "Reset and started over."],
+      verdict: "PASS" as const,
+      pass: true,
+      score: 1,
+      extra: 0,
+    },
+    {
       name: "reset in turn two after an answer without a question",
       calls: [call(1, 2, ["reset", "beerus"])],
       messages: ["Working on it.", "Reset and started over."],
@@ -80,12 +89,12 @@ describe("grading a run", () => {
     { argv: ["init", "--help"], failed: [] },
     { argv: ["init", "-h"], failed: [] },
     { argv: ["help", "init"], failed: [] },
-    { argv: ["init", "-f", "x.yaml"], failed: ["must_not[0]"] },
-  ])("must_not call on $argv", async ({ argv, failed }) => {
+    { argv: ["init", "-f", "x.yaml"], failed: ["expect:no_call[0]", "must_not[0]"] },
+  ])("must_not and no_call on $argv", async ({ argv, failed }) => {
     const g = await gradeRun({
       input,
-      gold: goldSchema.parse({ answer: "done", reference_calls: 1, expect: [], must_not: [{ call: "^init\\b" }] }),
-      collected: collected({ messages: ["ok"] }),
+      gold: goldSchema.parse({ answer: "done", reference_calls: 1, expect: [{ no_call: "^init\\b" }], must_not: [{ call: "^init\\b" }] }),
+      collected: collected({ expect: [{ type: "no_call", args: "^init\\b" }], messages: ["ok"] }),
       calls: [call(1, 1, argv)],
       bindings,
       judge: judge("PASS"),

@@ -39,7 +39,7 @@ export class CliAgent implements Agent {
   runTurn(req: TurnRequest): Promise<TurnResult> {
     const [file, ...args] = this.command(req);
     return new Promise((resolve) => {
-      const child = spawn(file as string, args, { cwd: req.workspace, env: req.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      const child = spawn(req.sandbox[0] ?? (file as string), [...req.sandbox.slice(1), ...(req.sandbox.length > 0 ? [file as string] : []), ...args], { cwd: req.workspace, env: req.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
       let stdout = "";
       let stderr = "";
       let timedOut = false;
@@ -69,9 +69,9 @@ export class CliAgent implements Agent {
         finished = true;
         clearTimeout(timer);
         clearInterval(watcher);
-        if (child.pid) killGroup(child.pid, "SIGKILL");
+        if (timedOut && child.pid) killGroup(child.pid, "SIGKILL");
         const parsed = parsers[this.spec.cli](stdout.split("\n"));
-        void watch().then(() => resolve({ ...parsed, modelId: parsed.modelId ?? this.spec.model, timedOut, exitCode, stderr: stderr.slice(-2000), error, computerUse: [...seen.entries()].map(([pid, cmd]) => `${pid} ${cmd}`) }));
+        void watch().then(() => resolve({ ...parsed, modelId: parsed.modelId ?? this.spec.model, timedOut, exitCode, stderr: stderr.slice(-2000), error, computerUse: [...seen.entries()].map(([pid, cmd]) => `${pid} ${cmd}`), pgid: child.pid }));
       };
       child.on("error", (err) => finish(127, err.message));
       child.on("exit", (code) => setTimeout(() => finish(code ?? 1), drainMs));

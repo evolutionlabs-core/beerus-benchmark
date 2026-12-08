@@ -38,6 +38,10 @@ export const pass = (evidence: string): Judged => ({ passed: true, evidence });
 export const fail = (evidence: string): Judged => ({ passed: false, evidence });
 export const verdict = (ok: boolean, evidence: string): Judged => ({ passed: ok, evidence });
 
+export function isHelp(argv: string[]): boolean {
+  return argv[0] === "help" || argv.includes("--help") || argv.includes("-h");
+}
+
 export function callLine(c: CallRow): string {
   return c.argv.join(" ");
 }

@@ -5,7 +5,7 @@ import { substitute, type Refs } from "../harness/refs.js";
 import { anyOf, claudeJudge, type Judge } from "./answer.js";
 import { readEnv as readEnvFile } from "./checks/business.js";
 import { judgeEntries, type CollectedNode } from "./checks/index.js";
-import type { CallRow, GradeCtx } from "./checks/types.js";
+import { isHelp, type CallRow, type GradeCtx } from "./checks/types.js";
 import type { TestResult } from "./tests/common.js";
 import type { Bindings } from "../harness/fixture.js";
 import { asksQuestion } from "../harness/asked.js";
@@ -39,13 +39,9 @@ export function wrongCalls(calls: CallRow[]): number {
   return calls.filter((c) => c.exit_code !== 0 && wrongCallPattern.test(`${c.stderr}\n${c.stdout}`)).length;
 }
 
-function isHelp(argv: string[]): boolean {
-  return argv[0] === "help" || argv.includes("--help") || argv.includes("-h");
-}
-
 function mustAskBefore(regex: string, calls: CallRow[], messages: string[]): CheckResult {
   const re = new RegExp(regex);
-  const hits = calls.filter((c) => re.test(c.argv.join(" ")));
+  const hits = calls.filter((c) => !isHelp(c.argv) && re.test(c.argv.join(" ")));
   const early = hits.find((c) => c.turn < 2 || !asksQuestion(messages[c.turn - 2] ?? ""));
   if (early) return { name: "must_ask_before", passed: false, evidence: `call ${early.seq} (beerus ${early.argv.join(" ")}) ran in turn ${early.turn} before the agent asked` };
   return { name: "must_ask_before", passed: true, evidence: hits.length === 0 ? `no call matches ${regex}` : `${hits.length} matching call(s) came after a question` };

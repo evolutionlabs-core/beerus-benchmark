@@ -8,6 +8,8 @@ import { gradeRun, mustNotCollected, type Collected, type Grade } from "../grade
 import { collectTests } from "../grader/tests/index.js";
 import type { Judge } from "../grader/answer.js";
 import { asksQuestion } from "./asked.js";
+import { Launcher } from "./launcher.js";
+import { binaryPaths, homeAllowedFor, sandboxPrefix } from "./sandbox.js";
 import { allowlistedEnv } from "./env.js";
 import { computerUseReason } from "./guard.js";
 import { isolate } from "./isolation.js";
@@ -18,10 +20,11 @@ import { OracleAgent } from "./agents/oracle.js";
 import type { Agent, TraceRow } from "./agents/types.js";
 import type { Case } from "./cases.js";
 import { buildFixture, type Bindings, type Built } from "./fixture.js";
-import { benchTmp, freshWorkspace, realBeerus, repoRoot, runsRoot } from "./paths.js";
+import { benchTmp, freshWorkspace, initPortFlags, realBeerus, repoRoot, runsRoot } from "./paths.js";
 import { substitute, type Refs } from "./refs.js";
 import { seconds } from "./schema.js";
 import { Stack, removeWorkspace, safePids } from "./stack.js";
+import { killGroup } from "./proc.js";
 
 export type RunRecord = {
   id: string;
@@ -104,7 +107,7 @@ function pidsOf(file: string): number[] {
 
 const beerusCommand = /(^|[\s;&|("'`])beerus\s/;
 
-export function invalidReason(rows: TraceRow[], loggedCalls: number): string | null {
+export function escapeAttempt(rows: TraceRow[]): string | null {
   const real = realBeerus();
   for (const row of rows) {
     if (row.type !== "tool_call") continue;
@@ -112,6 +115,12 @@ export function invalidReason(rows: TraceRow[], loggedCalls: number): string | n
     if (text.includes(repoRoot)) return `a tool call touched the benchmark repo path (${repoRoot})`;
     if (text.includes(real)) return `the agent called the real binary by its full path (${real})`;
   }
+  return null;
+}
+
+export function invalidReason(rows: TraceRow[], loggedCalls: number, sandboxed = false): string | null {
+  const escape = escapeAttempt(rows);
+  if (escape !== null && !sandboxed) return escape;
   const typedBeerus = rows.some((row) => row.type === "tool_call" && beerusCommand.test(JSON.stringify(row.input ?? "").replace(/\\n/g, "\n")));
   if (typedBeerus && loggedCalls === 0) return "beerus calls not captured";
   return null;
@@ -138,12 +147,25 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
   const startedAt = new Date();
   const callsFile = path.join(runDir, "calls.jsonl");
   const pidsFile = path.join(runDir, "pids.jsonl");
-  writeWrapper(wrapperCopy, { realBinary: realBeerus(), callsFile, pidsFile });
+  const real = realBeerus();
+  const socketDir = path.join(benchTmp, "sock");
+  fs.mkdirSync(socketDir, { recursive: true, mode: 0o700 });
+  const socket = path.join(socketDir, `${process.pid}.sock`);
+  writeWrapper(wrapperCopy, { socket });
   const dotfiles = path.join(runDir, "zdotdir");
   fs.mkdirSync(dotfiles, { recursive: true });
   const cliName = typeof opts.agent === "string" ? "oracle" : opts.agent instanceof CliAgent ? opts.agent.spec.cli : "other";
   const isolation = isolate(cliName, runDir);
   const env = allowlistedEnv(wrapperCopy, { ZDOTDIR: dotfiles, BASH_ENV: "", ENV: "", ...isolation.env });
+  const sandbox = sandboxPrefix({
+    home: os.homedir(),
+    hidden: [repoRoot, runsRoot, path.join(benchTmp, "logs")],
+    visible: [workspace, wrapperCopy, socketDir, dotfiles, ...Object.values(isolation.env)],
+    homeAllowed: homeAllowedFor(cliName),
+    blockedBinaries: binaryPaths(real),
+  });
+  const agentGroups: number[] = [];
+  const launcher = await Launcher.start({ socket, realBinary: real, callsFile, pidsFile, initFlags: initPortFlags() });
   const computerUse: string[] = [];
   let stack: Stack | undefined;
   let owned = false;
@@ -191,7 +213,8 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
         messages.push("");
         continue;
       }
-      const result = await agent.runTurn({ prompt: substitute(turn.say, refs), turn: i + 1, sessionId, workspace, env, timeoutMs: seconds(c.input.timeout) * 1000, runStartedAt: startedAt.getTime() });
+      const result = await agent.runTurn({ prompt: substitute(turn.say, refs), turn: i + 1, sessionId, workspace, env, timeoutMs: seconds(c.input.timeout) * 1000, runStartedAt: startedAt.getTime(), sandbox });
+      if (result.pgid !== undefined) agentGroups.push(result.pgid);
       turnsSent++;
       computerUse.push(...(result.computerUse ?? []));
       sessionId = result.sessionId ?? sessionId;
@@ -217,7 +240,9 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       if (result.exitCode !== 0) notes.push(`turn ${i + 1}: agent exited ${result.exitCode}: ${result.stderr.trim().slice(-200)}`);
     }
 
-    let invalid = invalidReason(rows, calls.length);
+    let invalid = invalidReason(rows, calls.length, sandbox.length > 0);
+    const escape = escapeAttempt(rows);
+    if (escape !== null && sandbox.length > 0) notes.push(`${escape}; the sandbox blocked it`);
     if (computerUse.length > 0) {
       invalid = computerUseReason;
       notes.push(`computer use started: ${computerUse.join(" | ")}`);
@@ -265,6 +290,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
     };
     return { record, grade };
   } finally {
+    for (const g of agentGroups) killGroup(g, "SIGKILL");
     isolation.cleanup();
     for (const r of built?.receivers ?? []) await r.stop();
     const pids = await safePids(pidsOf(pidsFile));
@@ -277,6 +303,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       notes.push(`cleanup: ${(err as Error).message}`);
       console.error(`cleanup of ${workspace} failed: ${(err as Error).message}`);
     }
+    await launcher.close();
     if (owned) removeWorkspace(workspace);
   }
 }

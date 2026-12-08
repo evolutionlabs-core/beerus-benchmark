@@ -24,6 +24,7 @@ export function baseBankIds(): string[] {
 }
 
 const upReadyLine = "Press Ctrl+C to stop.";
+const healthWaitMs = 90000;
 
 export type Listener = { pid: number; port: number };
 
@@ -130,8 +131,19 @@ export class Stack {
     await this.assertPorts();
   }
 
-  async waitBanksActive(): Promise<void> {
-    await waitFor("banks to become active", 180000, async () => ((await this.banks()).every((b) => b.phase === "active") ? true : undefined), 500);
+  async waitBanksActive(timeoutMs = 180000): Promise<void> {
+    await waitFor("banks to become active", timeoutMs, async () => ((await this.banks()).every((b) => b.phase === "active") ? true : undefined), 500);
+  }
+
+  async unhealthy(): Promise<string | undefined> {
+    if (!(await this.isRunning())) return "beerus stopped answering";
+    try {
+      await this.waitBanksActive(healthWaitMs);
+      return undefined;
+    } catch {
+      const off = (await this.banks()).filter((b) => b.phase !== "active");
+      return off.map((b) => `${b.id} is ${b.phase}`).join(", ") || "banks did not become active";
+    }
   }
 
   async banks(): Promise<BankInfo[]> {

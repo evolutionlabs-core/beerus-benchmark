@@ -61,3 +61,9 @@ export function databaseUrl(): string {
 export function adminDatabaseUrl(): string {
   return process.env.AGENTBENCH_ADMIN_URL ?? "postgres:///postgres";
 }
+
+export function databaseUrlFor(name: string): string {
+  const url = new URL(adminDatabaseUrl());
+  url.pathname = `/${name}`;
+  return url.toString();
+}

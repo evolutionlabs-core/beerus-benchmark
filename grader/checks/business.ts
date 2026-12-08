@@ -9,6 +9,7 @@ import { readReceived } from "../../harness/receiver.js";
 import { run, sleep } from "../../harness/proc.js";
 import { bankRows, businessApiOf } from "./lookup.js";
 import { fail, verdict, type Check, type CollectCtx } from "./types.js";
+import { databaseUrlFor } from "../../harness/paths.js";
 
 export function readEnv(workspace: string): Record<string, string> {
   const file = path.join(workspace, ".env");
@@ -123,7 +124,7 @@ async function fixtureBusinesses(ctx: CollectCtx): Promise<{ ids: string[]; acco
     accounts.push(String(r.pool_nuban));
     const bank = banks.find((b) => b.id === r.bank);
     if (!bank) continue;
-    const client = new pg.Client({ connectionString: `postgres:///${bank.database}` });
+    const client = new pg.Client({ connectionString: databaseUrlFor(bank.database) });
     await client.connect();
     try {
       const res = await client.query("SELECT nuban FROM virtual_accounts WHERE business_id = $1", [r.value]);
@@ -179,7 +180,7 @@ export const virtual_account: Check = {
     const biz = await bizByRef(ctx, args.business);
     const bankRow = (await bankRows(ctx.beerus)).find((b) => b.id === biz.bank);
     if (!bankRow) throw new Error(`no bank ${biz.bank}`);
-    const client = new pg.Client({ connectionString: `postgres:///${bankRow.database}` });
+    const client = new pg.Client({ connectionString: databaseUrlFor(bankRow.database) });
     await client.connect();
     try {
       const res = await client.query("SELECT nuban, status FROM virtual_accounts WHERE business_id = $1 AND customer_ref = $2", [args.business, args.customer_ref]);

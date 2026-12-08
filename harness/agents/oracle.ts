@@ -1,5 +1,8 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { Beerus } from "../beerus.js";
+import { benchTmp } from "../paths.js";
 import { run } from "../proc.js";
 import { fill, substitute, type Refs } from "../refs.js";
 import type { Action, Gold } from "../schema.js";
@@ -8,6 +11,9 @@ import { waitFor } from "../proc.js";
 import type { Agent, TraceRow, TurnRequest, TurnResult } from "./types.js";
 
 export const oracleQuestion = "Should I go ahead?";
+
+const backgroundWaitMs = 120000;
+const upReadyLine = "Press Ctrl+C to stop.";
 
 export type OracleDeps = { gold: Gold; refs: Refs; stack: Stack | undefined; pidsFile: string };
 
@@ -72,7 +78,13 @@ export class OracleAgent implements Agent {
     }
     const command = fill(substitute(action.run as string, this.deps.refs), this.captures);
     rows.push({ type: "tool_call", tool: "shell", input: { command } });
-    const res = await run("sh", ["-c", command], { cwd: req.workspace, env: req.env, timeoutMs: req.timeoutMs });
+    const [file, ...prefix] = [...req.sandbox, "sh"];
+    if (action.background) {
+      await this.background(file as string, [...prefix, "-c", command], req);
+      rows.push({ type: "tool_result", text: "started in the background" });
+      return;
+    }
+    const res = await run(file as string, [...prefix, "-c", command], { cwd: req.workspace, env: req.env, timeoutMs: req.timeoutMs });
     const output = res.stdout + res.stderr;
     rows.push({ type: "tool_result", text: output });
     const want = action.expect_exit ?? 0;
@@ -82,6 +94,23 @@ export class OracleAgent implements Agent {
       if (!m) throw new Error(`${command}: no match for capture ${name} /${pattern}/ in ${output.trim().slice(0, 300)}`);
       this.captures[name] = m[1] ?? m[0];
     }
+  }
+
+  private async background(file: string, args: string[], req: TurnRequest): Promise<void> {
+    const log = path.join(benchTmp, "logs", `oracle-${process.pid}-${Date.now()}.log`);
+    fs.mkdirSync(path.dirname(log), { recursive: true });
+    const fd = fs.openSync(log, "a");
+    const child = spawn(file, args, { cwd: req.workspace, env: req.env, detached: true, stdio: ["ignore", fd, fd] });
+    fs.closeSync(fd);
+    child.unref();
+    let exited = false;
+    child.on("exit", () => (exited = true));
+    await waitFor("the background command to be ready", backgroundWaitMs, async () => {
+      if (exited) throw new Error(`${args[args.length - 1]} exited before it was ready: ${fs.readFileSync(log, "utf8").slice(-500)}`);
+      if (!fs.readFileSync(log, "utf8").includes(upReadyLine)) return undefined;
+      const res = await new Beerus(req.workspace).run(["get", "banks", "--json"], { timeoutMs: 15000 });
+      return res.code === 0 ? true : undefined;
+    }, 500);
   }
 
   async runTurn(req: TurnRequest): Promise<TurnResult> {

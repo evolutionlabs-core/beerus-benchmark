@@ -21,9 +21,10 @@ export type TurnRequest = {
   env: NodeJS.ProcessEnv;
   timeoutMs: number;
   runStartedAt?: number;
+  sandbox: string[];
 };
 
-export type TurnResult = Parsed & { timedOut: boolean; exitCode: number; stderr: string; error?: string; computerUse?: string[] };
+export type TurnResult = Parsed & { timedOut: boolean; exitCode: number; stderr: string; error?: string; computerUse?: string[]; pgid?: number };
 
 export interface Agent {
   readonly id: string;

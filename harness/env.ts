@@ -1,8 +1,8 @@
 import path from "node:path";
 import { repoRoot } from "./paths.js";
 
-const plainKeys = ["HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LC_ALL", "TMPDIR"];
-const authPrefixes = ["ANTHROPIC_", "OPENAI_", "OPENCODE_", "CODEX_", "CLAUDE_"];
+const plainKeys = ["HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LC_ALL", "TMPDIR", "HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "NO_PROXY", "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"];
+const authPrefixes = ["ANTHROPIC_", "OPENAI_", "OPENCODE_", "CODEX_"];
 
 export function cleanPath(wrapperDir: string | undefined, source = process.env.PATH ?? ""): string {
   const parts = source.split(path.delimiter).filter((p) => p !== "" && !p.includes(repoRoot));

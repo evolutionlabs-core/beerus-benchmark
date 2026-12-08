@@ -1,111 +1,55 @@
 #!/usr/bin/env node
-const { spawn } = require("node:child_process");
-const crypto = require("node:crypto");
 const fs = require("node:fs");
-const path = require("node:path");
+const net = require("node:net");
 
 const config = /*CONFIG*/ null;
-const upReadyLine = "Press Ctrl+C to stop.";
-const upWaitMs = 120000;
-const logLimit = 262144;
-const portFlags = ["--control-port", "--nibss-port", "--cbn-port", "--partner-port", "--widget-port", "--health-port", "--connect-control-port"];
 
 if (!config) {
   process.stderr.write("beerus wrapper: not configured\n");
   process.exit(70);
 }
 
-const callId = crypto.randomUUID();
-
-function clip(text) {
-  if (text.length <= logLimit) return text;
-  return text.slice(0, logLimit) + `\n[clipped ${text.length - logLimit} characters]`;
-}
-
-function record(entry) {
-  fs.appendFileSync(config.callsFile, JSON.stringify({ id: callId, ...entry }) + "\n");
-}
-
-function rewriteInit(argv) {
-  if (argv[0] !== "init") return { argv, injected: null };
-  const kept = [];
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    const name = portFlags.find((f) => a === f || a.startsWith(f + "="));
-    if (name === undefined) {
-      kept.push(a);
-      continue;
-    }
-    if (a === name) i++;
+function stdinHasData() {
+  try {
+    const st = fs.fstatSync(0);
+    return st.isFIFO() || st.isSocket() || st.isFile();
+  } catch {
+    return false;
   }
-  return { argv: [...kept, ...config.initFlags], injected: config.initFlags };
 }
 
-function runUp(argv, started) {
-  const logPath = path.join(path.dirname(config.callsFile), `up-${process.pid}.log`);
-  const fd = fs.openSync(logPath, "a");
-  const child = spawn(config.realBinary, argv, { detached: true, stdio: ["ignore", fd, fd], cwd: process.cwd(), env: process.env });
-  let exited = null;
-  child.on("exit", (code, signal) => {
-    exited = code ?? 128 + (signal ? 15 : 0);
-  });
-  fs.appendFileSync(config.pidsFile, JSON.stringify({ pid: child.pid, cwd: process.cwd(), at: new Date().toISOString() }) + "\n");
-  const read = () => fs.readFileSync(logPath, "utf8");
-  const finish = (code) => {
-    const text = read();
-    process.stdout.write(text);
-    record({ at: new Date(started).toISOString(), argv, cwd: process.cwd(), exit_code: code, duration_ms: Date.now() - started, stdout: clip(text), stderr: "", detached_pid: child.pid });
-    child.unref();
-    process.exit(code);
-  };
-  const timer = setInterval(() => {
-    if (exited !== null) {
-      clearInterval(timer);
-      finish(exited);
-    } else if (read().includes(upReadyLine)) {
-      clearInterval(timer);
-      finish(0);
-    } else if (Date.now() - started > upWaitMs) {
-      clearInterval(timer);
-      process.stderr.write("beerus: up did not become ready in time\n");
-      finish(1);
-    }
-  }, 200);
-}
+const conn = net.createConnection(config.socket);
+const send = (msg) => conn.write(JSON.stringify(msg) + "\n");
+const forwardStdin = stdinHasData();
+let exitCode = null;
+let buffered = "";
 
-function runThrough(argv, original, injected, started) {
-  const child = spawn(config.realBinary, argv, { stdio: ["inherit", "pipe", "pipe"], env: process.env });
-  let stdout = "";
-  let stderr = "";
-  child.stdout.on("data", (d) => {
-    stdout += d.toString("utf8");
-    process.stdout.write(d);
-  });
-  child.stderr.on("data", (d) => {
-    stderr += d.toString("utf8");
-    process.stderr.write(d);
-  });
-  child.on("error", (err) => {
-    process.stderr.write(`beerus wrapper: ${err.message}\n`);
-    record({ at: new Date(started).toISOString(), argv: original, cwd: process.cwd(), exit_code: 127, duration_ms: Date.now() - started, stdout: "", stderr: err.message });
-    process.exit(127);
-  });
-  child.on("close", (code, signal) => {
-    const exit = code ?? 128 + (signal === "SIGINT" ? 2 : 15);
-    const entry = { at: new Date(started).toISOString(), argv: original, cwd: process.cwd(), exit_code: exit, duration_ms: Date.now() - started, stdout: clip(stdout), stderr: clip(stderr) };
-    if (injected) {
-      entry.sent_argv = argv;
-      entry.injected = injected;
-    }
-    record(entry);
-    process.exit(exit);
-  });
-  for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
-}
+conn.on("connect", () => {
+  send({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env, stdin: forwardStdin });
+  if (!forwardStdin) return;
+  process.stdin.on("data", (d) => send({ t: "i", d: d.toString("base64") }));
+  process.stdin.on("end", () => send({ t: "ie" }));
+});
 
-const started = Date.now();
-const original = process.argv.slice(2);
-record({ at: new Date(started).toISOString(), argv: original, cwd: process.cwd(), exit_code: null, started: true });
-const { argv, injected } = rewriteInit(original);
-if (original[0] === "up" && !original.includes("--help") && !original.includes("-h")) runUp(original, started);
-else runThrough(argv, original, injected, started);
+conn.on("data", (chunk) => {
+  buffered += chunk.toString("utf8");
+  let nl;
+  while ((nl = buffered.indexOf("\n")) >= 0) {
+    const msg = JSON.parse(buffered.slice(0, nl));
+    buffered = buffered.slice(nl + 1);
+    if (msg.t === "o") process.stdout.write(Buffer.from(msg.d, "base64"));
+    else if (msg.t === "e") process.stderr.write(Buffer.from(msg.d, "base64"));
+    else if (msg.t === "x") exitCode = msg.code;
+  }
+});
+
+conn.on("error", (err) => {
+  process.stderr.write(`beerus wrapper: ${err.message}\n`);
+  process.exit(127);
+});
+
+conn.on("close", () => {
+  process.stdout.write("", () => process.exit(exitCode ?? 1));
+});
+
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => send({ t: "s", sig }));

@@ -158,15 +158,29 @@ These run after the agent exits, in the workspace, with the agent's files. The a
   - `beerus init` uses ports in the 18400–18490 range (control, NIBSS, CBN, partner, widget and health); banks take the next free ports.
   - The harness runs `beerus up` in the background, in its own process group, then `beerus apply -f base/setup.yaml` (Bank A commercial, Bank B digital).
   - Between agents: stop `up`, run `beerus reset <setup name>`, `init`, `up` and apply the base again.
-- **After each shared case:** clear the faults on every bank, resume suspended banks, and delete the workspace files except `.beerus`.
+- **After each shared case:** clear the faults on every bank, resume suspended banks, and delete the workspace files except `.beerus`. Then wait up to 90 seconds for every bank to be active.
+- **Before each shared case:** check that Beerus answers and every bank is active, waiting up to 90 seconds. If not, rebuild the shared stack before the case runs, so one case's broken state never fails the next.
 - **Fresh cases** run after every shared case, each in a new workspace of its own (`$TMPDIR/agentbench/fresh-NNN`) on the same port range. The harness stops the shared stack first, and kills each fresh stack's process group afterwards, then runs `reset`.
 - **Never touch the user's own Beerus.** That means no default ports 7443–7499 and no `.beerus` outside the temp folder.
 
 ## The wrapper
 
-`harness/bin/beerus` is placed first on `PATH`. It appends `{at, argv, cwd, exit_code, duration_ms, stdout, stderr}` to `$AGENTBENCH_CALLS`, then passes the output and exit code through unchanged. It finds the real binary through `$AGENTBENCH_REAL_BEERUS`. If `beerus up` runs through the wrapper, it starts the real process and records it, without waiting.
+`harness/bin/beerus` is placed first on `PATH`. It is a thin client: it sends its argv, working directory, env and piped stdin over a Unix socket to the launcher (`harness/launcher.ts`), which runs the real binary outside the sandbox and streams stdout, stderr and the exit code back. The launcher logs `{at, argv, cwd, exit_code, duration_ms, stdout, stderr}` for every call.
 
-If the trace shows a call to the real binary by its full path, the run is flagged.
+Every command passes through unchanged, `beerus up` included: it stays attached and runs as long as the agent's `beerus up` process runs. If the agent's process dies or is killed, the launcher stops Beerus. Signals are forwarded. This keeps the most common real mistake, an `up` that dies with the agent's shell, visible to the grader.
+
+## The sandbox
+
+Agents run inside an OS sandbox: `bwrap` (bubblewrap) on Linux, `sandbox-exec` on macOS. It is one command in front of the agent CLI, not a new machine. Inside it:
+
+- the home folder is hidden, except the agent CLI's own state (`~/.claude`, `~/.local/share/opencode`, ...) and the folders its binaries are installed in
+- the benchmark repo, the run logs and the stack logs are hidden
+- the real `beerus` binary cannot be read or run; only the wrapper works
+- the workspace, the wrapper and the launcher socket are visible
+
+The parent session's `CLAUDE_*` variables are not passed on; only API keys, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR` and proxy settings are.
+
+If the trace shows the repo path or the real binary, the sandbox blocked it, so the run gets a note instead of being flagged. With `AGENTBENCH_SANDBOX=off` the run is flagged invalid, as before.
 
 ## Agents (`agents.yml`)
 
@@ -190,7 +204,7 @@ If the trace shows a call to the real binary by its full path, the run is flagge
 
 Each CLI has an adapter in `harness/agents/` that:
 
-- runs the command with the workspace as its working directory, the wrapper on `PATH`, and a timeout that kills the whole process group
+- runs the command in the sandbox with the workspace as its working directory and the wrapper on `PATH`; a timeout kills the whole process group, and other processes the agent left running (such as a backgrounded `beerus up`) live until the case ends, as they would in a real session
 - parses the JSON events into trace rows `{type: message|tool_call|tool_result, text, tool, input}`
 - reads the session ID (for `resume`), the final message, tokens and the model ID
 
@@ -272,7 +286,7 @@ The cases use these on top of the tables above.
 | Key | Meaning |
 |---|---|
 | `expect_exit: N` | The command must exit with N; any other exit fails the oracle |
-| `background: true` | Start it detached, as `beerus up` |
+| `background: true` | Start it in the background and wait for the ready line, as `beerus up` |
 | `stop_up: true` | Stop the workspace's `beerus up` and wait for `.beerus/running` to go |
 | `ask: true` | The oracle ends turn 1 here with a question, so turn 2 is sent |
 | `{name}` in `answer` | Filled in from the captures |

@@ -8,6 +8,8 @@ npm run bench -- validate
 npm run bench -- run --agents claude-sonnet,codex-reserve --label "baseline"
 ```
 
+Needs Node 24, Postgres and `beerus` on `PATH`, plus `bubblewrap` on Linux (`apt install bubblewrap`); macOS uses the built-in `sandbox-exec`. Set `AGENTBENCH_DATABASE_URL` and `AGENTBENCH_ADMIN_URL` if Postgres needs a user or password.
+
 The tasks are in [CASES.md](CASES.md). How they run and are graded is in [SPEC.md](SPEC.md).
 
 <!-- results:start -->
@@ -15,5 +17,13 @@ The tasks are in [CASES.md](CASES.md). How they run and are graded is in [SPEC.m
 
 ![history](results/history.svg)
 
-- [2026-12-07 one-case-012](results/2026-12-07T1946-one-case-012/): claude-haiku 1/1, claude-sonnet 0/1, opencode-deepseek 0/1, opencode-mimo 0/1, codex-reserve 1/1
+- [2026-12-08 sbx-ds](results/2026-12-08T1126-sbx-ds/): opencode-deepseek 2/2
+- [2026-12-08 sbx-haiku2](results/2026-12-08T1124-sbx-haiku2/): claude-haiku 1/2
+- [2026-12-08 sbx-haiku](results/2026-12-08T1119-sbx-haiku/): claude-haiku 1/4
+- [2026-12-08 deepseek](results/2026-12-08T0959-deepseek/): opencode-deepseek 9/25
+- [2026-12-08 ds-smoke2](results/2026-12-08T0958-ds-smoke2/): opencode-deepseek 1/1
+- [2026-12-08 ds-smoke](results/2026-12-08T0952-ds-smoke/): opencode-deepseek 0/1
+- [2026-12-08 haiku-rerun](results/2026-12-08T0913-haiku-rerun/): claude-haiku 10/25
+- [2026-12-08 haiku](results/2026-12-08T0610-haiku/): claude-haiku 12/25
+- [2026-12-08 haiku-smoke](results/2026-12-08T0609-haiku-smoke/): claude-haiku 1/1
 <!-- results:end -->

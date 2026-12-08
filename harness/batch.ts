@@ -122,6 +122,12 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
         let stack = await freshShared();
         try {
           for (const c of shared) {
+            const sick = await stack.unhealthy().catch((err: Error) => err.message);
+            if (sick !== undefined) {
+              log(`  rebuilding the shared stack before ${c.id}: ${sick}`);
+              await stack.teardown();
+              stack = await freshShared();
+            }
             await attempt(c, agent, trial, stack);
             const reason = await sharedNeedsRebuild(stack, c);
             if (reason !== undefined) {
@@ -145,10 +151,10 @@ async function sharedNeedsRebuild(stack: Stack, c: Case): Promise<string | undef
   try {
     if (!(await stack.isRunning())) return "beerus stopped answering";
     if (c.fixture.bulk.length > 0) return "the case added bulk customers";
-    const drift = await stack.drifted();
-    if (drift !== undefined) return drift;
     await stack.tidy();
-    return undefined;
+    const sick = await stack.unhealthy();
+    if (sick !== undefined) return sick;
+    return await stack.drifted();
   } catch (err) {
     return `tidy failed: ${(err as Error).message}`;
   }
