@@ -1,5 +1,9 @@
 import { realBeerus } from "./paths.js";
-import { run, type Result } from "./proc.js";
+import { run, sleep, type Result } from "./proc.js";
+
+const repairing = /is repairing, so it cannot do this now/;
+const repairWaitMs = 90000;
+const repairRetryMs = 2000;
 
 export class BeerusError extends Error {
   constructor(message: string, readonly result?: Result) {
@@ -21,7 +25,12 @@ export class Beerus {
   }
 
   async ok(args: string[], opts: { input?: string; timeoutMs?: number } = {}): Promise<Result> {
-    const res = await this.run(args, opts);
+    const deadline = Date.now() + repairWaitMs;
+    let res = await this.run(args, opts);
+    while (res.code !== 0 && repairing.test(res.stderr) && Date.now() < deadline) {
+      await sleep(repairRetryMs);
+      res = await this.run(args, opts);
+    }
     if (res.code !== 0) throw new BeerusError(`beerus ${args.join(" ")} exited ${res.code}: ${(res.stderr || res.stdout).trim()}`, res);
     return res;
   }
