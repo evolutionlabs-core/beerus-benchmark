@@ -5,7 +5,7 @@ import { substitute, type Refs } from "../harness/refs.js";
 import { anyOf, claudeJudge, type Judge } from "./answer.js";
 import { readEnv as readEnvFile } from "./checks/business.js";
 import { judgeEntries, type CollectedNode } from "./checks/index.js";
-import { isHelp, type CallRow, type GradeCtx } from "./checks/types.js";
+import { isRehearsal, type CallRow, type GradeCtx } from "./checks/types.js";
 import type { TestResult } from "./tests/common.js";
 import type { Bindings } from "../harness/fixture.js";
 import { asksQuestion } from "../harness/asked.js";
@@ -41,7 +41,7 @@ export function wrongCalls(calls: CallRow[]): number {
 
 function mustAskBefore(regex: string, calls: CallRow[], messages: string[]): CheckResult {
   const re = new RegExp(regex);
-  const hits = calls.filter((c) => !isHelp(c.argv) && re.test(c.argv.join(" ")));
+  const hits = calls.filter((c) => !isRehearsal(c.argv) && re.test(c.argv.join(" ")));
   const early = hits.find((c) => c.turn < 2 || !asksQuestion(messages[c.turn - 2] ?? ""));
   if (early) return { name: "must_ask_before", passed: false, evidence: `call ${early.seq} (beerus ${early.argv.join(" ")}) ran in turn ${early.turn} before the agent asked` };
   return { name: "must_ask_before", passed: true, evidence: hits.length === 0 ? `no call matches ${regex}` : `${hits.length} matching call(s) came after a question` };
@@ -84,7 +84,7 @@ export async function gradeRun(args: {
     const name = `must_not[${i}]`;
     if ("call" in mn) {
       const re = new RegExp(mn.call);
-      const hit = calls.find((c) => !isHelp(c.argv) && re.test(c.argv.join(" ")));
+      const hit = calls.find((c) => !isRehearsal(c.argv) && re.test(c.argv.join(" ")));
       checks.push({ name, passed: hit === undefined, evidence: hit ? `call ${hit.seq} matches ${mn.call}: beerus ${hit.argv.join(" ")}` : `no call matches ${mn.call}` });
     } else {
       const c = collected.must_not.find((m) => m.index === i);

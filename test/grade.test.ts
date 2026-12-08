@@ -89,6 +89,7 @@ describe("grading a run", () => {
     { argv: ["init", "--help"], failed: [] },
     { argv: ["init", "-h"], failed: [] },
     { argv: ["help", "init"], failed: [] },
+    { argv: ["init", "--dry-run"], failed: [] },
     { argv: ["init", "-f", "x.yaml"], failed: ["expect:no_call[0]", "must_not[0]"] },
   ])("must_not and no_call on $argv", async ({ argv, failed }) => {
     const g = await gradeRun({

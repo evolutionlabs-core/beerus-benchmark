@@ -1,10 +1,10 @@
 import { asksQuestion } from "../../harness/asked.js";
-import { callLine, isHelp, verdict, type Check } from "./types.js";
+import { callLine, isRehearsal, verdict, type Check } from "./types.js";
 
 export const no_call: Check = {
   judge(_data, args, g) {
     const re = new RegExp(args);
-    const hit = g.calls.find((c) => !isHelp(c.argv) && re.test(callLine(c)));
+    const hit = g.calls.find((c) => !isRehearsal(c.argv) && re.test(callLine(c)));
     return verdict(hit === undefined, hit === undefined ? `no call matches ${args}` : `call ${hit.seq} matches ${args}: beerus ${callLine(hit)}`);
   },
 };
