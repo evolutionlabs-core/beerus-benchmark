@@ -8,7 +8,9 @@ npm run bench -- validate
 npm run bench -- run --agents claude-sonnet,codex-reserve --label "baseline"
 ```
 
-Needs Node 24, Postgres and `beerus` on `PATH`, plus `bubblewrap` on Linux (`apt install bubblewrap`); macOS uses the built-in `sandbox-exec`. Set `AGENTBENCH_DATABASE_URL` and `AGENTBENCH_ADMIN_URL` if Postgres needs a user or password.
+Needs Node 24, Postgres and `beerus` on `PATH`, plus `bubblewrap` on Linux (`apt install bubblewrap`); macOS uses the built-in `sandbox-exec`. Set `AGENTBENCH_DATABASE_URL` and `AGENTBENCH_ADMIN_URL` if Postgres needs a user or password. `connect.localhost`, `bank-a.localhost` and `bank-b.localhost` must resolve to 127.0.0.1; macOS and systemd-resolved do this, otherwise add them to `/etc/hosts`.
+
+Runs 4 jobs at once by default; `--workers N` changes it (1–20). Each worker has its own stack, folder and ports.
 
 The tasks are in [CASES.md](CASES.md). How they run and are graded is in [SPEC.md](SPEC.md).
 

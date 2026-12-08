@@ -3,7 +3,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { parse } from "yaml";
 import { Beerus, cleanEnv } from "./beerus.js";
-import { baseSetupFile, benchTmp, initPortFlags, portRange, realBeerus, stackPorts } from "./paths.js";
+import { baseSetupFile, benchTmp, initPortFlags, realBeerus, type PortRange, type Ports, type Slot } from "./paths.js";
 import { alive, groupAlive, killGroup, run, sleep, waitFor } from "./proc.js";
 
 export type BankInfo = { id: string; name: string; phase: string; port: number; api_port: number };
@@ -58,10 +58,10 @@ export async function safePids(pids: number[]): Promise<number[]> {
   return out;
 }
 
-export async function killRangeStragglers(): Promise<number[]> {
+export async function killRangeStragglers(range: PortRange): Promise<number[]> {
   const killed: number[] = [];
   for (const l of await listeners()) {
-    if (l.port < portRange.min || l.port > portRange.max || killed.includes(l.pid)) continue;
+    if (l.port < range.min || l.port > range.max || killed.includes(l.pid)) continue;
     const cwd = await cwdOf(l.pid);
     if (cwd === undefined || !insideBench(cwd)) continue;
     process.kill(l.pid, "SIGKILL");
@@ -70,8 +70,8 @@ export async function killRangeStragglers(): Promise<number[]> {
   return killed;
 }
 
-export async function assertPortsFree(): Promise<void> {
-  const wanted = new Set<number>([...Object.values(stackPorts)]);
+export async function assertPortsFree(ports: Ports): Promise<void> {
+  const wanted = new Set<number>([...Object.values(ports)]);
   const busy = (await listeners()).filter((l) => wanted.has(l.port));
   if (busy.length > 0) throw new Error(`ports ${busy.map((b) => b.port).join(", ")} are already in use; stop whatever holds them before running the benchmark`);
 }
@@ -80,8 +80,13 @@ export class Stack {
   readonly beerus: Beerus;
   upPid: number | undefined;
 
-  constructor(readonly workspace: string, readonly label: string) {
+  readonly ports: Ports;
+  readonly range: PortRange;
+
+  constructor(readonly workspace: string, readonly label: string, readonly slot: Slot, kind: "shared" | "fresh") {
     this.beerus = new Beerus(workspace);
+    this.ports = slot.ports[kind];
+    this.range = slot.ranges[kind];
   }
 
   get stateDir(): string {
@@ -89,7 +94,7 @@ export class Stack {
   }
 
   logPath(): string {
-    return path.join(benchTmp, "logs", `up-${this.label}.log`);
+    return path.join(this.slot.logs, `up-${this.label}.log`);
   }
 
   async create(): Promise<void> {
@@ -99,8 +104,8 @@ export class Stack {
   }
 
   async init(file: string = baseSetupFile): Promise<void> {
-    await assertPortsFree();
-    await this.beerus.ok(["init", ...initPortFlags(), "-f", file]);
+    await assertPortsFree(this.ports);
+    await this.beerus.ok(["init", ...initPortFlags(this.ports), "-f", file]);
   }
 
   async start(): Promise<void> {
@@ -167,8 +172,9 @@ export class Stack {
         ports.add(b.api_port);
       }
     }
-    const out = [...ports].filter((p) => p < portRange.min || p > portRange.max);
-    if (out.length > 0) throw new Error(`stack uses ports outside ${portRange.min}-${portRange.max}: ${out.join(", ")}`);
+    const { min, max } = this.range;
+    const out = [...ports].filter((p) => p < min || p > max);
+    if (out.length > 0) throw new Error(`stack uses ports outside ${min}-${max}: ${out.join(", ")}`);
   }
 
   setupName(): string | undefined {
@@ -198,7 +204,7 @@ export class Stack {
     }
     await waitFor("beerus processes to exit", 20000, async () => (pids.some((p) => alive(p)) ? undefined : true), 200).catch(() => undefined);
     if (!includeOwn) return;
-    await killRangeStragglers();
+    await killRangeStragglers(this.range);
     this.upPid = undefined;
   }
 

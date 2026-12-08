@@ -34,7 +34,7 @@ TypeScript on Node 24, run with `tsx`. Dependencies: `yaml`, `zod`, `pg`, and `v
 ## Commands
 
 ```bash
-npm run bench -- run --agents claude-haiku,codex-reserve --label "baseline" --cases 001-025 --trials 1 [--skill]
+npm run bench -- run --agents claude-haiku,codex-reserve --label "baseline" --cases 001-025 --trials 1 [--workers 4] [--skill]
 npm run bench -- oracle [--cases ...]     # gold actions as the agent; every case must pass
 npm run bench -- noop [--cases ...]       # empty agent; every case must fail
 npm run bench -- grade BATCH_ID           # re-grade from stored collections
@@ -154,13 +154,17 @@ These run after the agent exits, in the workspace, with the agent's files. The a
 
 ## Stack
 
-- **The shared stack** lives in `$TMPDIR/agentbench/ws`, with `.beerus` inside it.
-  - `beerus init` uses ports in the 18400–18490 range (control, NIBSS, CBN, partner, widget and health); banks take the next free ports.
+- **Workers.** `--workers N` (default 4, 1–20) runs N jobs at once. Worker `i` owns `$TMPDIR/agentbench/wi` and ports 18400+100·i to +99, so workers never share a folder, socket or port.
+  - Jobs are every (case, agent, trial); shared cases go first.
+  - Cases whose files name a fixed port (`localhost:4000`, `"port": 4100`) never run at the same time as another case using that port.
+- **The shared stack** of a worker lives in `wi/ws`, with `.beerus` inside it.
+  - `beerus init` uses the worker's first 50 ports (control, NIBSS, CBN, partner, widget and health); banks take the next free ports.
   - The harness runs `beerus up` in the background, in its own process group, then `beerus apply -f base/setup.yaml` (Bank A commercial, Bank B digital).
-  - Between agents: stop `up`, run `beerus reset <setup name>`, `init`, `up` and apply the base again.
+  - A build that fails is torn down before the error is recorded.
 - **After each shared case:** clear the faults on every bank, resume suspended banks, and delete the workspace files except `.beerus`. Then wait up to 90 seconds for every bank to be active.
 - **Before each shared case:** check that Beerus answers and every bank is active, waiting up to 90 seconds. If not, rebuild the shared stack before the case runs, so one case's broken state never fails the next.
-- **Fresh cases** run after every shared case, each in a new workspace of its own (`$TMPDIR/agentbench/fresh-NNN`) on the same port range. The harness stops the shared stack first, and kills each fresh stack's process group afterwards, then runs `reset`.
+- **Fresh cases** each run in a new workspace of their own (`wi/fresh-NNN`) on the worker's last 50 ports. The harness kills each fresh stack's process group afterwards, then runs `reset`.
+- **Before a batch:** `connect.localhost`, `bank-a.localhost` and `bank-b.localhost` must resolve, or the batch stops. Beerus probes banks by these names, and a bank it cannot reach loops in `repairing`.
 - **Never touch the user's own Beerus.** That means no default ports 7443–7499 and no `.beerus` outside the temp folder.
 
 ## The wrapper

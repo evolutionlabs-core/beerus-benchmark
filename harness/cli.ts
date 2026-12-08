@@ -13,7 +13,8 @@ import { assertNoGlobalBeerusSkill } from "./runner.js";
 
 type Flags = { positional: string[]; values: Record<string, string>; bools: Set<string> };
 
-const valueFlags = new Set(["agents", "cases", "trials", "cases-dir", "label"]);
+const valueFlags = new Set(["agents", "cases", "trials", "cases-dir", "label", "workers"]);
+const defaultWorkers = 4;
 const boolFlags = new Set(["skill", "md"]);
 
 function parseFlags(args: string[]): Flags {
@@ -37,13 +38,20 @@ function parseFlags(args: string[]): Flags {
 
 const usage = `usage: npm run bench -- COMMAND
   validate [--cases-dir DIR]
-  run --agents A,B --label TEXT [--cases 001-030] [--trials N] [--skill] [--cases-dir DIR]
-  oracle [--cases ...] [--cases-dir DIR]
-  noop [--cases ...] [--cases-dir DIR]
+  run --agents A,B --label TEXT [--cases 001-030] [--trials N] [--workers N] [--skill] [--cases-dir DIR]
+  oracle [--cases ...] [--workers N] [--cases-dir DIR]
+  noop [--cases ...] [--workers N] [--cases-dir DIR]
   grade BATCH_ID [--cases-dir DIR]
   report BATCH_ID [--cases-dir DIR]
   compare RUN_A RUN_B [--md]
   export BATCH_ID`;
+
+function workerCount(value: string | undefined): number {
+  if (value === undefined) return defaultWorkers;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 20) throw new Error(`--workers must be a whole number from 1 to 20, not ${value}`);
+  return n;
+}
 
 function summarise(kind: Kind, outcomes: Outcome[]): number {
   const wrong = outcomes.filter((o) => (kind === "noop" ? o.grade.pass : !o.grade.pass));
@@ -86,7 +94,7 @@ async function main(): Promise<number> {
       const agents = kind === "run" ? cliAgents(agentsFile, (flags.values.agents as string).split(",")) : [];
       const db = await connect();
       try {
-        const { id, outcomes } = await runBatch(db, { kind, label: kind === "run" ? (flags.values.label as string) : kind, agents, cases, trials: Number(flags.values.trials ?? 1), skill }, claudeJudge, console.log);
+        const { id, outcomes } = await runBatch(db, { kind, label: kind === "run" ? (flags.values.label as string) : kind, agents, cases, trials: Number(flags.values.trials ?? 1), skill, workers: workerCount(flags.values.workers) }, claudeJudge, console.log);
         console.log(`\nbatch ${id}`);
         if (kind === "run") console.log(await writeReport(db, id, casesDir));
         return summarise(kind, outcomes);

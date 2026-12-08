@@ -13,34 +13,58 @@ export const defaultCasesDir = path.join(repoRoot, "cases");
 export const migrationsDir = path.join(repoRoot, "db", "migrations");
 
 export const benchTmp = path.join(fs.realpathSync(os.tmpdir()), "agentbench");
-export const sharedWorkspace = path.join(benchTmp, "ws");
 export const runsRoot = path.join(benchTmp, "runs");
 
-export function freshWorkspace(caseId: string): string {
-  return path.join(benchTmp, `fresh-${caseId}`);
+export type Ports = { partner: number; control: number; nibss: number; cbn: number; widget: number; health: number; connectControl: number };
+
+export type PortRange = { min: number; max: number };
+
+export type Slot = {
+  index: number;
+  root: string;
+  sharedWorkspace: string;
+  bin: string;
+  socket: string;
+  logs: string;
+  ranges: { shared: PortRange; fresh: PortRange };
+  ports: { shared: Ports; fresh: Ports };
+};
+
+const firstPort = 18400;
+const slotSpan = 100;
+
+function portsFrom(base: number): Ports {
+  return { partner: base, control: base + 30, nibss: base + 31, cbn: base + 32, widget: base + 33, health: base + 34, connectControl: base + 35 };
 }
 
-export const portRange = { min: 18400, max: 18490 };
+export function slot(index: number): Slot {
+  const root = path.join(benchTmp, `w${index}`);
+  const base = firstPort + index * slotSpan;
+  return {
+    index,
+    root,
+    sharedWorkspace: path.join(root, "ws"),
+    bin: path.join(root, "bin"),
+    socket: path.join(root, "sock", "l.sock"),
+    logs: path.join(root, "logs"),
+    ranges: { shared: { min: base, max: base + slotSpan / 2 - 1 }, fresh: { min: base + slotSpan / 2, max: base + slotSpan - 1 } },
+    ports: { shared: portsFrom(base + 10), fresh: portsFrom(base + 50) },
+  };
+}
 
-export const stackPorts = {
-  partner: 18410,
-  control: 18470,
-  nibss: 18471,
-  cbn: 18472,
-  widget: 18473,
-  health: 18474,
-  connectControl: 18475,
-} as const;
+export function freshWorkspace(s: Slot, caseId: string): string {
+  return path.join(s.root, `fresh-${caseId}`);
+}
 
-export function initPortFlags(): string[] {
+export function initPortFlags(p: Ports): string[] {
   return [
-    "--control-port", String(stackPorts.control),
-    "--nibss-port", String(stackPorts.nibss),
-    "--cbn-port", String(stackPorts.cbn),
-    "--partner-port", String(stackPorts.partner),
-    "--widget-port", String(stackPorts.widget),
-    "--health-port", String(stackPorts.health),
-    "--connect-control-port", String(stackPorts.connectControl),
+    "--control-port", String(p.control),
+    "--nibss-port", String(p.nibss),
+    "--cbn-port", String(p.cbn),
+    "--partner-port", String(p.partner),
+    "--widget-port", String(p.widget),
+    "--health-port", String(p.health),
+    "--connect-control-port", String(p.connectControl),
   ];
 }
 

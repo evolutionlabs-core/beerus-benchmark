@@ -20,7 +20,7 @@ import { OracleAgent } from "./agents/oracle.js";
 import type { Agent, TraceRow } from "./agents/types.js";
 import type { Case } from "./cases.js";
 import { buildFixture, type Bindings, type Built } from "./fixture.js";
-import { benchTmp, freshWorkspace, initPortFlags, realBeerus, repoRoot, runsRoot } from "./paths.js";
+import { benchTmp, freshWorkspace, initPortFlags, realBeerus, repoRoot, runsRoot, type Slot } from "./paths.js";
 import { substitute, type Refs } from "./refs.js";
 import { seconds } from "./schema.js";
 import { Stack, removeWorkspace, safePids } from "./stack.js";
@@ -57,9 +57,8 @@ export type RunOptions = {
   case: Case;
   agent: Agent | "oracle";
   sharedStack?: Stack;
+  slot: Slot;
 };
-
-const wrapperCopy = path.join(benchTmp, "bin");
 
 export function skillFolders(): string[] {
   const home = os.homedir();
@@ -143,29 +142,29 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
   fs.rmSync(runDir, { recursive: true, force: true });
   fs.mkdirSync(runDir, { recursive: true });
   const notes: string[] = [];
-  const workspace = c.input.group === "shared" ? (opts.sharedStack as Stack).workspace : freshWorkspace(c.id);
+  const kind = c.input.group === "shared" ? "shared" : "fresh";
+  const workspace = kind === "shared" ? (opts.sharedStack as Stack).workspace : freshWorkspace(opts.slot, c.id);
   const startedAt = new Date();
   const callsFile = path.join(runDir, "calls.jsonl");
   const pidsFile = path.join(runDir, "pids.jsonl");
   const real = realBeerus();
-  const socketDir = path.join(benchTmp, "sock");
-  fs.mkdirSync(socketDir, { recursive: true, mode: 0o700 });
-  const socket = path.join(socketDir, `${process.pid}.sock`);
-  writeWrapper(wrapperCopy, { socket });
+  const { bin, socket } = opts.slot;
+  writeWrapper(bin, { socket });
+  for (const dir of [workspace, path.dirname(socket)]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const dotfiles = path.join(runDir, "zdotdir");
   fs.mkdirSync(dotfiles, { recursive: true });
   const cliName = typeof opts.agent === "string" ? "oracle" : opts.agent instanceof CliAgent ? opts.agent.spec.cli : "other";
   const isolation = isolate(cliName, runDir);
-  const env = allowlistedEnv(wrapperCopy, { ZDOTDIR: dotfiles, BASH_ENV: "", ENV: "", ...isolation.env });
+  const env = allowlistedEnv(bin, { ZDOTDIR: dotfiles, BASH_ENV: "", ENV: "", ...isolation.env });
   const sandbox = sandboxPrefix({
     home: os.homedir(),
-    hidden: [repoRoot, runsRoot, path.join(benchTmp, "logs")],
-    visible: [workspace, wrapperCopy, socketDir, dotfiles, ...Object.values(isolation.env)],
+    hidden: [repoRoot, benchTmp],
+    visible: [workspace, bin, path.dirname(socket), dotfiles, ...Object.values(isolation.env)],
     homeAllowed: homeAllowedFor(cliName),
     blockedBinaries: binaryPaths(real),
   });
   const agentGroups: number[] = [];
-  const launcher = await Launcher.start({ socket, realBinary: real, callsFile, pidsFile, initFlags: initPortFlags() });
+  const launcher = await Launcher.start({ socket, realBinary: real, callsFile, pidsFile, initFlags: initPortFlags(opts.slot.ports[kind]) });
   const computerUse: string[] = [];
   let stack: Stack | undefined;
   let owned = false;
@@ -176,7 +175,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       stack = opts.sharedStack;
     } else {
       owned = true;
-      stack = new Stack(workspace, `fresh-${c.id}`);
+      stack = new Stack(workspace, `fresh-${c.id}`, opts.slot, "fresh");
       await stack.create();
       if (c.fixture.stack !== "none") {
         await stack.init();
