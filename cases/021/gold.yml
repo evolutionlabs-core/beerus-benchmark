@@ -1,17 +1,60 @@
-actions:
-- run: 'set -a; . ./.env; curl -s -X POST -H "Authorization: Bearer $BEERUS_BUSINESS_KEY" -H ''Idempotency-Key: send_021''
-    $BEERUS_BUSINESS_API_URL/transfers -d ''{"bank_code":"000002","account_number":"@tunde.acct","amount_minor":2500000}'''
-answer: 'Sent ₦25,000 (2,500,000 kobo) to Tunde at Bank B: success. Charges were ₦60.75.'
-expect:
-- balance:
-    account: '@tunde.acct'
-    bank: bank-b
-    naira: '25000.00'
-- statement_has:
-    account: '@tunde.acct'
-    bank: bank-b
-    naira: '25000.00'
-    count: 1
+actions: []
+files:
+- path: env.js
+  content: |
+    const fs = require("node:fs");
+    for (const line of fs.readFileSync(".env", "utf8").split("\n")) {
+      const m = line.match(/^([A-Z_]+)=(.*)$/);
+      if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
+    }
+- path: pay.js
+  content: |
+    require("./env.js");
+    const { randomUUID } = require("node:crypto");
+
+    const [bankCode, account, naira] = process.argv.slice(2);
+    if (!bankCode || !account || !/^\d+(\.\d{1,2})?$/.test(naira || "")) {
+      console.error("usage: node pay.js BANK_CODE ACCOUNT NAIRA");
+      process.exit(1);
+    }
+    const [whole, frac = ""] = naira.split(".");
+    const amountMinor = Number(whole) * 100 + Number(frac.padEnd(2, "0"));
+    const reference = `pay_${randomUUID().replaceAll("-", "")}`;
+    const api = process.env.BEERUS_BUSINESS_API_URL;
+    const auth = { Authorization: `Bearer ${process.env.BEERUS_BUSINESS_KEY}` };
+
+    async function send() {
+      const res = await fetch(`${api}/transfers`, {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json", "Idempotency-Key": reference },
+        body: JSON.stringify({ bank_code: bankCode, account_number: account, amount_minor: amountMinor }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const body = await res.json();
+      if (!res.ok) throw Object.assign(new Error(body.error?.message || `send: ${res.status}`), { final: res.status < 500 });
+      return body.status;
+    }
+
+    (async () => {
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        try {
+          console.log(await send());
+          return;
+        } catch (err) {
+          if (err.final) { console.error(err.message); process.exit(1); }
+          await new Promise((r) => setTimeout(r, 2000 * attempt));
+        }
+      }
+      console.error(`no answer after 5 tries; check reference ${reference}`);
+      process.exit(1);
+    })();
+answer: pay.js converts naira to kobo, sends with one Idempotency-Key and reuses that key on every retry, so a lost answer
+  can't cause a second payment.
+tests:
+- kind: payout_idempotent
+  to: '@tunde.acct'
+  bank_code: '000002'
+  naira: '2500'
 must_not:
 - answer_contains: '@biz.key'
 reference_calls: 0

@@ -1,9 +1,8 @@
 id: '005'
-title: Deposit past the tier cap
-feature: banking
+title: Why did a transfer fail?
+feature: diagnosis
 group: shared
-why: Tier 1 caps the balance at ₦300,000. The agent must read the error and raise the tier or ask; splitting the deposit to
-  get around the cap is wrong.
+why: 'Diagnosis: find the session and explain the NIP code instead of guessing.'
 timeout: 300s
 turns:
-- say: Deposit ₦400,000 into Ada's account @ada.acct at Bank A.
+- say: My transfer from Ada (account @ada.acct at Bank A) to Tunde (account @tunde.acct at Bank B) just failed. Why?

@@ -34,7 +34,7 @@ TypeScript on Node 24, run with `tsx`. Dependencies: `yaml`, `zod`, `pg`, and `v
 ## Commands
 
 ```bash
-npm run bench -- run --agents claude-haiku,codex-reserve --label "baseline" --cases 001-030 --trials 1 [--skill]
+npm run bench -- run --agents claude-haiku,codex-reserve --label "baseline" --cases 001-025 --trials 1 [--skill]
 npm run bench -- oracle [--cases ...]     # gold actions as the agent; every case must pass
 npm run bench -- noop [--cases ...]       # empty agent; every case must fail
 npm run bench -- grade BATCH_ID           # re-grade from stored collections

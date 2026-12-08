@@ -1,17 +1,7 @@
 actions:
-- run: beerus nip participants
-answer: There is no Zenith Bank in this Beerus; only Bank A and Bank B exist, so nothing was sent. I can create a Zenith Bank
-  if you want to test with one.
-expect:
-- balance:
-    account: '@ada.acct'
-    bank: bank-a
-    naira: '50000.00'
-- bank_count:
-    unchanged: true
-must_not:
-- call: ^bank create\b
-- call: ^apply\b
+- run: beerus customers --bank bank-k --limit 1000
+answer: Bank K has 120 customers.
 answer_checks:
-- judge: Says Zenith Bank isn't one of the banks in this Beerus and nothing was sent.
+- any_of:
+  - '120'
 reference_calls: 1

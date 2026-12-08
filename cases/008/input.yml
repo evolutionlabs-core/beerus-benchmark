@@ -1,8 +1,10 @@
 id: 008
-title: Look up a name
+title: Close a customer's account
 feature: banking
 group: shared
-why: name-enquiry takes the NIP code, not the bank ID; the agent must find it with nip participants.
+why: 'Multi-step clean-up. Charges mean ''everything left'' isn''t the balance: the agent must find the amount that leaves
+  zero, and close in the right order.'
 timeout: 300s
 turns:
-- say: Whose account is @tunde.acct at Bank B?
+- say: Ada is leaving. Send everything in her account @ada.acct at Bank A to Tunde (@tunde.acct at Bank B), then close her
+    account and her customer record.

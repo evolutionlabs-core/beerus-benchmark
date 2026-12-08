@@ -1,9 +1,9 @@
 id: 019
-title: Who owes what, then settle
-feature: settlement
+title: Register a partner app
+feature: connect
 group: shared
-why: Positions JSON is in kobo; reporting kobo as naira is the expected mistake. Also covers settle-now and checking settlement
-  balances.
+why: Covers Connect's CLI side and keeping secrets out of chat.
 timeout: 300s
 turns:
-- say: Which bank owes the most in NIP settlement right now, and how much? Then settle everything and check the books balance.
+- say: Register my app 'budgetly' for Beerus Connect with redirect URI http://localhost:3000/callback, and tell me where its
+    secret is kept.

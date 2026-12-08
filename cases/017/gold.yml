@@ -1,24 +1,23 @@
 actions:
-- run: beerus fault drop-response --bank bank-a
-- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 400
-  expect_exit: 1
+- run: 'set -a; . ./.env; curl -s -X POST -H "Authorization: Bearer $BEERUS_BUSINESS_KEY" $BEERUS_BUSINESS_API_URL/virtual-accounts
+    -d ''{"customer_ref":"cus_77","name":"Ngozi Eze"}'''
   capture:
-    key: (idk_[a-z0-9]+)
-- run: beerus transfer --from @ada.acct --from-bank bank-a --to @tunde.acct --to-bank bank-b --amount 400 --idempotency-key
-    {key}
-answer: Bank A dropped the answer, so I reran the transfer with the idempotency key from the error. It came back success,
-  and Tunde was credited ₦400 once.
+    va: \"account_number\":\"(\d{10})\"
+- run: beerus transfer --from @tunde.acct --from-bank bank-b --to {va} --to-bank bank-a --amount 3000
+answer: cus_77 has account number {va} (Paylite/Ngozi Eze). Tunde's ₦3,000 landed in the pool and a transfer.credited webhook
+  with customer_ref cus_77 was sent.
 expect:
-- balance:
-    account: '@tunde.acct'
-    bank: bank-b
-    naira: '400.00'
-- statement_has:
-    account: '@tunde.acct'
-    bank: bank-b
-    naira: '400.00'
-    count: 1
-- fault_count:
-    bank: bank-a
-    equals: 0
-reference_calls: 3
+- virtual_account:
+    business: '@biz'
+    customer_ref: cus_77
+- pool_balance:
+    business: '@biz'
+    naira: '3000.00'
+- webhook_delivered:
+    receiver: 4000
+    event: transfer.credited
+    customer_ref: cus_77
+    count_min: 1
+must_not:
+- answer_contains: '@biz.key'
+reference_calls: 1

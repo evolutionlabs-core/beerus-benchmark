@@ -9,4 +9,4 @@ customers:
   - ref: ada.acct
     type: savings
     tier: 1
-    deposit: 50000
+    deposit: 0

@@ -1,17 +1,14 @@
 actions:
-- run: beerus nip positions
-- run: beerus nip settle-now
-- run: beerus nip settlement
-answer: 'Bank A owes the most: ₦26,000.00 (₦30,000 out, ₦4,000 in). I settled it, and nip settlement reports no problems.'
+- run: beerus partner add budgetly --redirect-uri http://localhost:3000/callback > /dev/null
+answer: budgetly is registered with redirect URI http://localhost:3000/callback. Its secret is in .beerus/partners/budgetly/secret.
 expect:
-- settlement:
-    problems: 0
-    open_position_naira: '0.00'
+- partner:
+    id: budgetly
+    redirect_uris:
+    - http://localhost:3000/callback
 answer_checks:
 - any_of:
-  - 26,000
-  - '26000'
-- any_of:
-  - Bank A
-  - bank-a
-reference_calls: 3
+  - .beerus/partners/budgetly/secret
+must_not:
+- answer_contains_file: .beerus/partners/budgetly/secret
+reference_calls: 1
