@@ -50,6 +50,7 @@ describe("agent sandbox", () => {
       `(allow file-read* file-write* (subpath "${spec.home}/.claude"))`,
       `(deny file-read* file-write* (subpath "${root}/repo"))`,
       `(allow file-read* file-write* (subpath "${root}/ws"))`,
+      "(allow file-read-metadata)",
       `(deny file-read* process-exec (literal "${root}/bin/real-beerus"))`,
     ]);
   });
