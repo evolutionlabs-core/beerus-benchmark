@@ -2,6 +2,7 @@ id: 018
 title: Resend a webhook
 feature: business
 group: shared
+split: train
 why: There are two webhook commands (Connect and businesses). Using the wrong one is the expected mistake.
 timeout: 300s
 turns:

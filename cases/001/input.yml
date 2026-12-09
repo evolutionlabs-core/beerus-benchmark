@@ -2,6 +2,7 @@ id: '001'
 title: First transfer, end to end
 feature: banking
 group: shared
+split: train
 why: The path every user takes first. It chains four commands by IDs the CLI prints, and needs --from-bank and --to-bank.
   If an agent fails here, nothing else matters.
 timeout: 300s

@@ -2,6 +2,7 @@ id: '017'
 title: A virtual account that gets paid
 feature: business
 group: shared
+split: train
 why: Combines the API (virtual accounts) with a CLI transfer from another bank; money to a virtual account lands in the pool
   and fires a webhook.
 timeout: 300s

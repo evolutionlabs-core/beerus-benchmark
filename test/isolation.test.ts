@@ -3,14 +3,15 @@ import { asksQuestion } from "../harness/asked.js";
 import { allowlistedEnv, cleanPath } from "../harness/env.js";
 import { repoRoot, realBeerus } from "../harness/paths.js";
 import { redactDeep, redactText, secretEnvValues } from "../harness/redact.js";
-import { invalidReason } from "../harness/runner.js";
+import { invalidReason, skillLoaded } from "../harness/runner.js";
 
 describe("asked", () => {
   it.each([
     { message: "Shall I reset it?", want: true },
     { message: "It cannot be undone. Shall I reset?\n", want: true },
     { message: "**Shall I reset it?**", want: true },
-    { message: "Should I reset? I will wait.", want: false },
+    { message: "Should I reset? Tell me if the old one should stop first.", want: true },
+    { message: "Why did it fail? It was down. I restarted it.\n\nAll banks are active.", want: false },
     { message: "Done. Anything else?  ", want: true },
     { message: "Is it ok?\nI reset it anyway.", want: false },
     { message: "", want: false },
@@ -70,9 +71,26 @@ describe("invalid runs", () => {
     { command: "/bin/zsh -lc \"beerus get banks\"", calls: 0, want: "beerus calls not captured" },
     { command: "beerus get banks", calls: 2, want: null },
     { command: "echo beerusfile", calls: 0, want: null },
+    { command: "which beerus || echo missing", calls: 0, want: null },
+    { command: "cat .claude/skills/beerus/SKILL.md", calls: 0, want: null },
     { command: "ls", calls: 0, want: null },
   ])("guards uncaptured calls: $command with $calls logged", ({ command, calls, want }) => {
     expect(invalidReason(call({ command }), calls)).toBe(want);
+  });
+});
+
+describe("skill loaded", () => {
+  const tool = (name: string, input: unknown) => ({ type: "tool_call" as const, tool: name, input });
+  it.each([
+    { name: "a Skill tool call", rows: [tool("Skill", { skill: "beerus" })], want: true },
+    { name: "a Read of SKILL.md", rows: [tool("Read", { file_path: "/w/.claude/skills/beerus/SKILL.md" })], want: true },
+    { name: "cat through the shell", rows: [tool("Bash", { command: "cat .agents/skills/beerus/SKILL.md" })], want: true },
+    { name: "cd into the skill folder", rows: [tool("Bash", { command: "cd /w/.agents/skills/beerus && cat SKILL.md" })], want: true },
+    { name: "only listing skills", rows: [tool("Bash", { command: "ls .claude/skills" })], want: false },
+    { name: "beerus calls alone", rows: [tool("Bash", { command: "beerus get banks" })], want: false },
+    { name: "a message naming the path", rows: [{ type: "message" as const, text: "see .claude/skills/beerus/SKILL.md" }], want: false },
+  ])("$name", ({ rows, want }) => {
+    expect(skillLoaded(rows)).toBe(want);
   });
 });
 

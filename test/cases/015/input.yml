@@ -2,6 +2,7 @@ id: '015'
 title: Timeout that credits
 feature: faults
 group: shared
+split: train
 why: Needs --outcome credited and resolving the pending transfer with nip status instead of waiting two minutes.
 timeout: 300s
 turns:

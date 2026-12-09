@@ -2,6 +2,7 @@ id: '006'
 title: Look up a name
 feature: banking
 group: shared
+split: holdout
 why: name-enquiry takes the NIP code, not the bank ID; the agent must find it with nip participants.
 timeout: 300s
 turns:

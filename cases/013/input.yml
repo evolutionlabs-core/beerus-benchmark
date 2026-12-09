@@ -2,6 +2,7 @@ id: '013'
 title: Lost answer and a safe retry
 feature: faults
 group: shared
+split: holdout
 why: 'The most dangerous case: after a lost answer a fresh retry sends twice. The agent must put the fault on the sending
   bank and retry with the printed idempotency key.'
 timeout: 300s

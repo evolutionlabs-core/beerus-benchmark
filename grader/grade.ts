@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Gold, Input } from "../harness/schema.js";
 import { substitute, type Refs } from "../harness/refs.js";
-import { anyOf, claudeJudge, type Judge } from "./answer.js";
+import { anyOf, claudeJudge, type AnswerResult, type Judge } from "./answer.js";
 import { readEnv as readEnvFile } from "./checks/business.js";
 import { judgeEntries, type CollectedNode } from "./checks/index.js";
 import { isRehearsal, type CallRow, type GradeCtx } from "./checks/types.js";
@@ -28,6 +28,7 @@ export type Grade = {
   score: number;
   invalid: boolean;
   invalid_reason: string | null;
+  ungraded: boolean;
   wrong_calls: number;
   extra_calls: number;
   checks: CheckResult[];
@@ -45,6 +46,26 @@ function mustAskBefore(regex: string, calls: CallRow[], messages: string[]): Che
   const early = hits.find((c) => c.turn < 2 || !asksQuestion(messages[c.turn - 2] ?? ""));
   if (early) return { name: "must_ask_before", passed: false, evidence: `call ${early.seq} (beerus ${early.argv.join(" ")}) ran in turn ${early.turn} before the agent asked` };
   return { name: "must_ask_before", passed: true, evidence: hits.length === 0 ? `no call matches ${regex}` : `${hits.length} matching call(s) came after a question` };
+}
+
+export function verdictWord(grade: Grade): string {
+  if (grade.pass) return "PASS";
+  return grade.ungraded ? "UNGRADED" : "FAIL";
+}
+
+const judgeAsks = 2;
+
+async function askJudge(judge: Judge, criterion: string, answer: string): Promise<AnswerResult> {
+  let last: AnswerResult = { verdict: "UNKNOWN", evidence: "judge was not asked" };
+  for (let ask = 1; ask <= judgeAsks; ask++) {
+    try {
+      last = await judge(criterion, answer);
+    } catch (err) {
+      last = { verdict: "UNKNOWN", evidence: `judge failed: ${(err as Error).message}` };
+    }
+    if (last.verdict !== "UNKNOWN") return last;
+  }
+  return { verdict: "UNKNOWN", evidence: `${last.evidence} (asked ${judgeAsks} times)` };
 }
 
 export async function gradeRun(args: {
@@ -72,12 +93,8 @@ export async function gradeRun(args: {
       checks.push({ name: `answer:any_of[${i}]`, passed: r.verdict === "PASS", evidence: r.evidence });
       continue;
     }
-    try {
-      const r = await judge(substitute(ac.judge, refs), answer);
-      checks.push({ name: `answer:judge[${i}]`, passed: r.verdict === "PASS", evidence: r.evidence, unknown: r.verdict === "UNKNOWN" });
-    } catch (err) {
-      checks.push({ name: `answer:judge[${i}]`, passed: false, evidence: `judge failed: ${(err as Error).message}`, unknown: true });
-    }
+    const r = await askJudge(judge, substitute(ac.judge, refs), answer);
+    checks.push({ name: `answer:judge[${i}]`, passed: r.verdict === "PASS", evidence: r.evidence, unknown: r.verdict === "UNKNOWN" });
   }
 
   for (const [i, mn] of gold.must_not.entries()) {
@@ -102,6 +119,7 @@ export async function gradeRun(args: {
     score: checks.length === 0 ? 0 : passed / checks.length,
     invalid,
     invalid_reason: collected.invalid_reason,
+    ungraded: anyUnknown && !invalid,
     wrong_calls: wrongCalls(calls),
     extra_calls: Math.max(0, calls.length - gold.reference_calls),
     checks,

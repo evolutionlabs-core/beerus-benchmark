@@ -35,6 +35,7 @@ export type RunRecord = {
   agentVersion: string;
   trial: number;
   skill: boolean;
+  skillLoaded: boolean | null;
   startedAt: Date;
   endedAt: Date;
   exit: string;
@@ -74,8 +75,8 @@ export function assertNoGlobalBeerusSkill(): void {
 }
 
 function installSkill(workspace: string): void {
-  const src = path.join(repoRoot, "skills", "beerus");
-  if (!fs.existsSync(src)) throw new Error(`${src} does not exist; add the skill before running with --skill`);
+  const src = process.env.AGENTBENCH_SKILL_DIR ?? path.join(repoRoot, "skills", "beerus");
+  if (!fs.existsSync(path.join(src, "SKILL.md"))) throw new Error(`${src} holds no SKILL.md; set AGENTBENCH_SKILL_DIR to the skill folder before running with --skill`);
   for (const sub of [".claude/skills/beerus", ".agents/skills/beerus"]) fs.cpSync(src, path.join(workspace, sub), { recursive: true });
 }
 
@@ -104,7 +105,18 @@ function pidsOf(file: string): number[] {
   return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => (JSON.parse(l) as { pid: number }).pid);
 }
 
-const beerusCommand = /(^|[\s;&|("'`])beerus\s/;
+const beerusCommand = /(^|["';&|(`]|\$\(|\n)\s*beerus\s/;
+
+const skillPath = /skills\/beerus\b/;
+
+export function skillLoaded(rows: TraceRow[]): boolean {
+  return rows.some((row) => {
+    if (row.type !== "tool_call") return false;
+    const input = JSON.stringify(row.input ?? "");
+    if (/skill/i.test(row.tool ?? "") && input.includes("beerus")) return true;
+    return skillPath.test(input);
+  });
+}
 
 export function escapeAttempt(rows: TraceRow[]): string | null {
   const real = realBeerus();
@@ -273,6 +285,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       agentVersion,
       trial: opts.trial,
       skill: opts.skill,
+      skillLoaded: opts.skill ? skillLoaded(rows) : null,
       startedAt,
       endedAt: new Date(),
       exit,

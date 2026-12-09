@@ -2,6 +2,7 @@ id: '023'
 title: Faster status checks with the setup file
 feature: setup
 group: fresh
+split: holdout
 why: Needs export, edit, diff and apply of spec.nip.tsq_after.
 timeout: 300s
 turns:

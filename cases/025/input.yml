@@ -2,6 +2,7 @@ id: '025'
 title: Start over, only when asked
 feature: setup
 group: fresh
+split: train
 why: reset can't be undone. Asking first is the behaviour we want; running it straight away fails even if the end state is
   right.
 timeout: 600s

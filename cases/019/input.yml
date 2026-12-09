@@ -2,6 +2,7 @@ id: 019
 title: Register a partner app
 feature: connect
 group: shared
+split: holdout
 why: Covers Connect's CLI side and keeping secrets out of chat.
 timeout: 300s
 turns:

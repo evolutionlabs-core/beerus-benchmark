@@ -4,6 +4,8 @@ Each case is a developer's request to a coding agent. The agent gets only the re
 
 Every case says why it exists: the skill the agent must show, and the mistake we expect without help.
 
+Each case is `train` or `holdout` (`split` in `input.yml`). Skills are tuned only on `train` failures and judged on `holdout`. Held out: 004, 005, 006, 009, 010, 012, 013, 016, 019 and 023. The other 15 are train, including the 10 the first Beerus skill was tuned on.
+
 ## Shared stack
 
 These run one after another on one Beerus. The base has Bank A (commercial) and Bank B (digital). Each fixture adds its own customers, so cases don't collide. Faults are cleared after each case.

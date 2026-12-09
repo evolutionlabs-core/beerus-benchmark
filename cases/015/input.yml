@@ -2,6 +2,7 @@ id: '015'
 title: Register a business and save its keys
 feature: business
 group: shared
+split: train
 why: The key is shown once, so it must be captured the first time. Keys go in .env and never in chat; adding twice leaves
   a duplicate.
 timeout: 300s

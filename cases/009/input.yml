@@ -2,6 +2,7 @@ id: 009
 title: Count a long list
 feature: banking
 group: shared
+split: holdout
 why: Lists are paged at 50. Answering 50 from the first page is the mistake we expect.
 timeout: 300s
 turns:

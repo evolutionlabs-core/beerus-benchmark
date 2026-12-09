@@ -1,7 +1,7 @@
 import { claudeJudge } from "../grader/answer.js";
 import { cliAgents } from "./agents/index.js";
 import { runBatch, type Kind, type Outcome } from "./batch.js";
-import { loadCases, validateAll } from "./cases.js";
+import { inSplit, loadCases, validateAll } from "./cases.js";
 import { connect } from "./db.js";
 import { exportBatch } from "./export.js";
 import { agentsFile, defaultCasesDir } from "./paths.js";
@@ -13,7 +13,7 @@ import { assertNoGlobalBeerusSkill } from "./runner.js";
 
 type Flags = { positional: string[]; values: Record<string, string>; bools: Set<string> };
 
-const valueFlags = new Set(["agents", "cases", "trials", "cases-dir", "label", "workers"]);
+const valueFlags = new Set(["agents", "cases", "split", "trials", "cases-dir", "label", "workers"]);
 const defaultWorkers = 4;
 const boolFlags = new Set(["skill", "md"]);
 
@@ -38,8 +38,8 @@ function parseFlags(args: string[]): Flags {
 
 const usage = `usage: npm run bench -- COMMAND
   validate [--cases-dir DIR]
-  run --agents A,B --label TEXT [--cases 001-030] [--trials N] [--workers N] [--skill] [--cases-dir DIR]
-  oracle [--cases ...] [--workers N] [--cases-dir DIR]
+  run --agents A,B --label TEXT [--cases 001-030] [--split train|holdout] [--trials N] [--workers N] [--skill] [--cases-dir DIR]
+  oracle [--cases ...] [--split train|holdout] [--workers N] [--cases-dir DIR]
   noop [--cases ...] [--workers N] [--cases-dir DIR]
   grade BATCH_ID [--cases-dir DIR]
   report BATCH_ID [--cases-dir DIR]
@@ -84,7 +84,8 @@ async function main(): Promise<number> {
     case "oracle":
     case "noop": {
       const kind = command as Kind;
-      const cases = loadCases(casesDir, flags.values.cases);
+      const cases = inSplit(loadCases(casesDir, flags.values.cases), flags.values.split);
+      if (cases.length === 0) throw new Error("no cases match --cases and --split");
       const skill = flags.bools.has("skill");
       if (kind === "run") {
         if (!flags.values.agents) throw new Error("run needs --agents");

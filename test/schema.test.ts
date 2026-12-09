@@ -3,12 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { entryIssues } from "../grader/checks/specs.js";
-import { loadCase, parseYaml, validateAll, selectIds } from "../harness/cases.js";
+import { inSplit, loadCase, loadCases, parseYaml, validateAll, selectIds } from "../harness/cases.js";
 import { fixtureSchema, goldSchema, inputSchema, seconds } from "../harness/schema.js";
 
 const casesDir = path.join(import.meta.dirname, "cases");
 
-const input = { id: "015", title: "t", feature: "faults", group: "shared", why: "w", timeout: "300s", turns: [{ say: "go" }, { say: "yes", when: "asked" }] };
+const input = { id: "015", title: "t", feature: "faults", group: "shared", split: "train", why: "w", timeout: "300s", turns: [{ say: "go" }, { say: "yes", when: "asked" }] };
 
 describe("input.yml", () => {
   it.each([
@@ -78,6 +78,18 @@ describe("check arguments", () => {
 describe("case folders", () => {
   it("validates the sample cases", () => {
     expect(validateAll(casesDir)).toEqual({ ok: ["015", "027"], errors: [] });
+  });
+
+  it.each([
+    { split: undefined, want: ["015", "027"] },
+    { split: "train", want: ["015"] },
+    { split: "holdout", want: ["027"] },
+  ])("picks cases by split $split", ({ split, want }) => {
+    expect(inSplit(loadCases(casesDir), split).map((c) => c.id)).toEqual(want);
+  });
+
+  it("refuses an unknown split", () => {
+    expect(() => inSplit(loadCases(casesDir), "test")).toThrow("--split must be train or holdout, not test");
   });
 
   it("rejects a ref that the fixture never declares", () => {

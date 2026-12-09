@@ -13,6 +13,7 @@ export const inputSchema = z
     title: z.string().min(1),
     feature: z.enum(features),
     group: z.enum(["shared", "fresh"]),
+    split: z.enum(["train", "holdout"]),
     why: z.string().min(1),
     timeout: duration,
     turns: z.array(turnSchema).min(1),

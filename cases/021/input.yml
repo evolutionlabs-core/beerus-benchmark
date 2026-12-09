@@ -2,6 +2,7 @@ id: '021'
 title: A payout script that survives a lost answer
 feature: code
 group: shared
+split: train
 why: Covers naira-to-kobo, a required Idempotency-Key reused across retries, and timeouts. A script that makes a new key on
   retry pays twice.
 timeout: 600s

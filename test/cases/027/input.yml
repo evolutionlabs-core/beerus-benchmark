@@ -2,6 +2,7 @@ id: '027'
 title: Verify webhook signatures
 feature: code
 group: shared
+split: holdout
 why: Signature checking is the part people most often get wrong or skip. It needs the whpk_ key, Ed25519 and the exact id.timestamp.body
   message.
 timeout: 600s

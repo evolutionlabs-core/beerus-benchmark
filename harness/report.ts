@@ -19,9 +19,11 @@ function cell(rows: ResultRow[]): string {
   if (rows.length === 0) return "";
   if (rows.length === 1) {
     const only = rows[0] as ResultRow;
-    return only.invalid ? "⚠" : only.pass ? "✓" : "✗";
+    return only.invalid ? "⚠" : only.ungraded ? "?" : only.pass ? "✓" : "✗";
   }
-  return `${rows.filter((r) => r.pass).length}/${rows.length}`;
+  const graded = rows.filter((r) => !r.ungraded);
+  const unsure = rows.length - graded.length;
+  return `${graded.filter((r) => r.pass).length}/${graded.length}${unsure > 0 ? ` (+${unsure} ?)` : ""}`;
 }
 
 const percent = (rate: number): string => `${Math.round(rate * 1000) / 10}%`;
@@ -31,17 +33,28 @@ export function readme(r: Results): string {
   lines.push(`# ${r.label}`, "");
   lines.push(`- Date: ${r.started_at.slice(0, 10)}`, `- Beerus: ${r.beerus_version}`, `- Skill: ${r.skill ? "on" : "off"}`, `- Trials: ${r.trials}`, `- Benchmark commit: ${r.benchmark_git_sha}`, "");
   lines.push("![chart](chart.svg)", "");
-  lines.push("## Totals", "", "| Agent | Model | Passed | Pass rate | Mean seconds | Mean tokens | Wrong calls |", "|---|---|---|---|---|---|---|");
+  lines.push("## Totals", "", "| Agent | Model | Passed | Pass rate | Ungraded | Mean seconds | Mean tokens | Wrong calls |", "|---|---|---|---|---|---|---|---|");
   for (const t of r.totals) {
     const info = r.agents.find((a) => a.id === t.agent);
-    lines.push(`| ${t.agent} | ${info?.model ?? ""} | ${t.passed}/${t.total} | ${percent(t.pass_rate)} | ${t.mean_seconds} | ${t.mean_tokens} | ${t.wrong_calls} |`);
+    lines.push(`| ${t.agent} | ${info?.model ?? ""} | ${t.passed}/${t.total} | ${percent(t.pass_rate)} | ${t.ungraded ?? 0} | ${t.mean_seconds} | ${t.mean_tokens} | ${t.wrong_calls} |`);
+  }
+  lines.push("");
+  for (const t of r.totals) {
+    const parts = (["train", "holdout"] as const).filter((k) => t.by_split?.[k]).map((k) => `${k === "train" ? "train" : "held out"} ${t.by_split[k]!.passed}/${t.by_split[k]!.total}`);
+    if (parts.length > 0) lines.push(`- ${t.agent}: ${parts.join(", ")}`);
+  }
+  if (r.skill) {
+    for (const t of r.totals.filter((x) => (x.skill_runs ?? 0) > 0)) {
+      const notLoaded = r.results.filter((x) => x.agent === t.agent && !x.pass && x.skill_loaded === false).length;
+      lines.push(`- ${t.agent}: the skill loaded in ${t.skill_loaded ?? 0} of ${t.skill_runs ?? 0} runs; ${notLoaded} failure${notLoaded === 1 ? "" : "s"} ran without it`);
+    }
   }
   lines.push("", "## Cases", "", `| Case | ${r.agents.map((a) => a.id).join(" | ")} |`, `|---|${r.agents.map(() => "---").join("|")}|`);
   for (const c of r.cases) lines.push(`| ${c.id} ${c.title} | ${r.agents.map((a) => cell(r.results.filter((x) => x.agent === a.id && x.case === c.id))).join(" | ")} |`);
   const failed = r.results.filter((x) => !x.pass);
   lines.push("", "## Failures", "");
   if (failed.length === 0) lines.push("None.");
-  for (const f of failed) lines.push(`- ${f.agent} ${f.case}${r.trials > 1 ? ` t${f.trial}` : ""}: ${f.failed_checks.length > 0 ? f.failed_checks.join(", ") : "no check failed"}`);
+  for (const f of failed) lines.push(`- ${f.agent} ${f.case}${r.trials > 1 ? ` t${f.trial}` : ""}${f.ungraded ? " (ungraded)" : ""}${f.skill_loaded === false ? " (skill not loaded)" : ""}: ${f.failed_checks.length > 0 ? f.failed_checks.join(", ") : "no check failed"}`);
   lines.push("");
   return lines.join("\n");
 }

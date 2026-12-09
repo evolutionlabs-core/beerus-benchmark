@@ -2,6 +2,7 @@ id: '012'
 title: Timeout that fails
 feature: faults
 group: shared
+split: holdout
 why: 'Tests refund checking: ''confirm'' means reading the balance, not trusting the message.'
 timeout: 300s
 turns:

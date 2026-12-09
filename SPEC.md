@@ -34,7 +34,7 @@ TypeScript on Node 24, run with `tsx`. Dependencies: `yaml`, `zod`, `pg`, and `v
 ## Commands
 
 ```bash
-npm run bench -- run --agents claude-haiku,codex-reserve --label "baseline" --cases 001-025 --trials 1 [--workers 4] [--skill]
+npm run bench -- run --agents claude-haiku,codex-reserve --label "baseline" --cases 001-025 [--split train|holdout] --trials 1 [--workers 4] [--skill]
 npm run bench -- oracle [--cases ...]     # gold actions as the agent; every case must pass
 npm run bench -- noop [--cases ...]       # empty agent; every case must fail
 npm run bench -- grade BATCH_ID           # re-grade from stored collections
@@ -49,11 +49,14 @@ The schemas are in `harness/schema.ts` (zod). Every file is validated before a b
 
 ### input.yml
 
+`split` is fixed per case. Change a skill only in answer to `train` failures; `holdout` cases say whether the change generalises. Pick the skill version by its `holdout` pass rate. A case that was used to tune a skill is `train` for good.
+
 ```yaml
 id: "015"
 title: Timeout that credits
 feature: faults        # banking|banks|faults|settlement|business|connect|diagnosis|code|setup
 group: shared          # shared | fresh
+split: train           # train | holdout
 why: ...
 timeout: 300s          # per turn
 turns:
@@ -214,16 +217,17 @@ Each CLI has an adapter in `harness/agents/` that:
 
 The parsers have vitest tests against short sample event logs.
 
-- **With the skill:** copy `skills/beerus` into the workspace's `.claude/skills/beerus` and `.agents/skills/beerus`.
+- **With the skill:** copy the skill folder (`AGENTBENCH_SKILL_DIR`, or `skills/beerus` when unset) into the workspace's `.claude/skills/beerus` and `.agents/skills/beerus`.
+- **Skill loaded:** with the skill, each run records `skill_loaded`: true when a tool call used a tool named like `skill` with `beerus` in its input, or touched a `skills/beerus` path. A failure where it is false is a triggering problem, not a problem with the skill's content.
 - **Without the skill:** check that no global skill folder (`~/.claude/skills`, `~/.agents/skills`, `~/.config/opencode/skills`) holds a Beerus skill. If one does, refuse to run.
 
-**`when: asked`:** the turn is sent if the agent's last message has a `?`. If it doesn't, the run moves on, and the missing question fails the `must_ask_before` check.
+**`when: asked`:** the turn is sent if a sentence in the last paragraph of the agent's last message ends with `?`. If it doesn't, the run moves on, and the missing question fails the `must_ask_before` check.
 
 ## Grading
 
 1. Run every check's `judge`.
 2. Run the hidden-test results from collection time.
-3. Run `answer_checks`. `any_of` is a case-insensitive substring match. `judge` asks `claude -p --model claude-haiku-5-5` for `PASS`, `FAIL` or `UNKNOWN` against the final message, and the run is marked `UNKNOWN` for a person to look at.
+3. Run `answer_checks`. `any_of` is a case-insensitive substring match. `judge` asks `claude -p --model claude-haiku-5-5` for `PASS`, `FAIL` or `UNKNOWN` against the final message. An `UNKNOWN` or a judge error is asked once more; if it is still `UNKNOWN`, the run is ungraded.
 4. Apply `must_not` and `must_ask_before` against the call log, with each call's turn number.
 
 The result:
@@ -233,6 +237,7 @@ The result:
 - **`wrong_calls`:** calls that exited with a usage, unknown-flag or unknown-command error.
 - **`extra_calls`:** `beerus` calls beyond `reference_calls`.
 - **`invalid`:** the trace touched this repo's path, or the real binary was called directly.
+- **`ungraded`:** the judge could not decide after two asks. The run neither passes nor fails: it is left out of pass rates and counted on its own, for a person to look at.
 
 ## Data
 
@@ -244,7 +249,7 @@ The migrations in `db/migrations/` are plain SQL, numbered, and safe to run agai
 
 ```
 batches(id text pk, started_at, ended_at, beerus_version, git_sha, kind text check (kind in ('run','oracle','noop')), skill bool, trials int, agents text[], cases text[])
-runs(id text pk, batch_id fk, case_id, agent_id, model_id, agent_version, trial int, skill bool, started_at, ended_at, exit text, turns_sent int, tokens_in bigint, tokens_out bigint, final_message text, bindings jsonb, collected jsonb)
+runs(id text pk, batch_id fk, case_id, agent_id, model_id, agent_version, trial int, skill bool, skill_loaded bool, started_at, ended_at, exit text, turns_sent int, tokens_in bigint, tokens_out bigint, final_message text, bindings jsonb, collected jsonb)
 grades(run_id pk fk, pass bool, score numeric, invalid bool, invalid_reason text, wrong_calls int, extra_calls int, checks jsonb, graded_at)
 calls(run_id fk, seq int, turn int, at, argv text[], exit_code int, duration_ms int, stdout text, stderr text, pk(run_id, seq))
 traces(run_id fk, seq int, turn int, type text, body jsonb, pk(run_id, seq))
@@ -254,9 +259,9 @@ traces(run_id fk, seq int, turn int, type text, body jsonb, pk(run_id, seq))
 
 Every `bench run` needs `--label TEXT` and ends by writing one folder, `results/YYYY-MM-DDTHHMM-LABEL/`, with three files. `bench report BATCH_ID` writes the same folder again for a stored batch. Oracle and noop runs are never written to `results/`.
 
-- **`results.json`:** schema 1. The batch (label, kind, times, Beerus version, benchmark commit, skill, trials), the agents (id, cli, model, version), the cases (id, title, feature), one row per run (pass, score, invalid, seconds, tokens, wrong and extra calls, short labels of the failed checks) and totals per agent (passed, pass rate, pass count per feature, mean seconds, mean tokens, wrong calls). No traces, answers or secrets.
+- **`results.json`:** schema 2. The batch (label, kind, times, Beerus version, benchmark commit, skill, trials), the agents (id, cli, model, version), the cases (id, title, feature, split), one row per run (pass, score, invalid, ungraded, skill_loaded, seconds, tokens, wrong and extra calls, short labels of the failed checks) and totals per agent (passed and pass rate over graded runs, ungraded count, skill loads, pass count per split and per feature, mean seconds, mean tokens, wrong calls). No traces, answers or secrets.
 - **`chart.svg`:** grouped bars, one group per feature and one bar per agent, pass rate from 0 to 100%. It is titled `LABEL · DATE · Beerus VERSION`.
-- **`README.md`:** header, the chart, the totals table, a case matrix (✓, ✗, ⚠ for invalid, or `n/k` for several trials) and the failures with their failed checks.
+- **`README.md`:** header, the chart, the totals table, the pass count per split, with the skill how often it loaded, a case matrix (✓, ✗, ⚠ for invalid, ? for ungraded, or `n/k` for several trials) and the failures with their failed checks, marked when ungraded or when the skill did not load.
 
 Each report also rebuilds, from every `results/*/results.json` of kind `run`:
 

@@ -2,6 +2,7 @@ id: '022'
 title: Set up from nothing
 feature: setup
 group: fresh
+split: train
 why: 'beerus up never returns. An agent that runs it in the foreground hangs until the timeout: the failure we expect most.'
 timeout: 600s
 turns:

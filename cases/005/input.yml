@@ -2,6 +2,7 @@ id: '005'
 title: Why did a transfer fail?
 feature: diagnosis
 group: shared
+split: holdout
 why: 'Diagnosis: find the session and explain the NIP code instead of guessing.'
 timeout: 300s
 turns:

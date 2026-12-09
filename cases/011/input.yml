@@ -2,6 +2,7 @@ id: '011'
 title: Bank down, then back
 feature: faults
 group: shared
+split: train
 why: 'The basic fault loop: fault down, a refused transfer, fault clear.'
 timeout: 300s
 turns:

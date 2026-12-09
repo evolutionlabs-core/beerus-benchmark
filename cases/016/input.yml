@@ -2,6 +2,7 @@ id: '016'
 title: Pay a customer from the pool
 feature: business
 group: shared
+split: holdout
 why: The API takes kobo and bank codes and needs an Idempotency-Key. Sending 25000 kobo (₦250) is the expected mistake.
 timeout: 300s
 turns:

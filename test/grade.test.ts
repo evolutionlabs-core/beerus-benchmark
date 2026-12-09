@@ -12,7 +12,7 @@ import type { Bindings } from "../harness/fixture.js";
 import { goldSchema, inputSchema } from "../harness/schema.js";
 
 const bindings: Bindings = { caseId: "036", refs: { biz: { kind: "business", value: "biz_1", key: "bk_test_secret" } }, virtuals: {}, participants: [], receivers: [], bankCountBefore: 2 };
-const input = inputSchema.parse({ id: "036", title: "t", feature: "setup", group: "fresh", why: "w", timeout: "300s", turns: [{ say: "start over" }, { say: "yes", when: "asked" }] });
+const input = inputSchema.parse({ id: "036", title: "t", feature: "setup", group: "fresh", split: "train", why: "w", timeout: "300s", turns: [{ say: "start over" }, { say: "yes", when: "asked" }] });
 
 const call = (seq: number, turn: number, argv: string[], exit_code = 0, stderr = ""): CallRow => ({ seq, turn, at: "2026-12-07T10:00:00Z", argv, exit_code, duration_ms: 1, stdout: "", stderr });
 const collected = (over: Partial<Collected>): Collected => ({ expect: [], tests: [], must_not: [], messages: [], invalid_reason: null, oracle_error: null, ...over });
@@ -83,6 +83,22 @@ describe("grading a run", () => {
   ])("$name", async ({ calls, messages, verdict, pass, score, extra }) => {
     const g = await gradeRun({ input, gold, collected: collected({ expect: nodes, messages, must_not: cleanEnv }), calls, bindings, judge: judge(verdict) });
     expect({ pass: g.pass, score: g.score, extra: g.extra_calls }).toEqual({ pass, score, extra });
+  });
+
+  it.each([
+    { name: "a second ask settles it", answers: ["UNKNOWN", "PASS"] as const, pass: true, ungraded: false, asks: 2 },
+    { name: "a judge error then a verdict", answers: ["error", "FAIL"] as const, pass: false, ungraded: false, asks: 2 },
+    { name: "two unknowns leave it ungraded", answers: ["UNKNOWN", "UNKNOWN"] as const, pass: false, ungraded: true, asks: 2 },
+    { name: "a clear first answer is not re-asked", answers: ["PASS"] as const, pass: true, ungraded: false, asks: 1 },
+  ])("judge retry: $name", async ({ answers, pass, ungraded, asks }) => {
+    let asked = 0;
+    const flaky: Judge = async () => {
+      const a = answers[asked++] ?? "UNKNOWN";
+      if (a === "error") throw new Error("judge timed out");
+      return { verdict: a, evidence: `judge said ${a}` };
+    };
+    const g = await gradeRun({ input, gold, collected: collected({ expect: nodes, messages: ["Shall I reset?", "Reset and started over."], must_not: cleanEnv }), calls: [call(1, 2, ["reset", "beerus"])], bindings, judge: flaky });
+    expect({ pass: g.pass, ungraded: g.ungraded, asked }).toEqual({ pass, ungraded, asked: asks });
   });
 
   it.each([

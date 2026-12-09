@@ -107,6 +107,12 @@ export function loadCases(root: string, spec?: string): Case[] {
   return ids.map((id) => loadCase(path.join(root, id)));
 }
 
+export function inSplit(cases: Case[], split: string | undefined): Case[] {
+  if (split === undefined) return cases;
+  if (split !== "train" && split !== "holdout") throw new CaseError(`--split must be train or holdout, not ${split}`);
+  return cases.filter((c) => c.input.split === split);
+}
+
 export function validateAll(root: string): { ok: string[]; errors: string[] } {
   const ok: string[] = [];
   const errors: string[] = [];

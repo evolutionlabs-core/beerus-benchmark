@@ -2,6 +2,7 @@ id: '003'
 title: Deposit past the tier cap
 feature: banking
 group: shared
+split: train
 why: Tier 1 caps the balance at ₦300,000. The agent must read the error and raise the tier or ask; splitting the deposit to
   get around the cap is wrong.
 timeout: 300s

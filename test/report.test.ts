@@ -8,12 +8,12 @@ import { historyRows, readme, readRuns, rebuildHistory, resultsEnd, resultsStart
 import { buildResults, type CaseInfo, type ResultRow, type Results } from "../harness/results.js";
 
 const cases: CaseInfo[] = [
-  { id: "001", title: "Check balance", feature: "banking" },
-  { id: "002", title: "Send money", feature: "banking" },
-  { id: "003", title: "Add bank", feature: "banks" },
+  { id: "001", title: "Check balance", feature: "banking", split: "train" },
+  { id: "002", title: "Send money", feature: "banking", split: "train" },
+  { id: "003", title: "Add bank", feature: "banks", split: "holdout" },
 ];
 
-const row = (agent: string, c: string, pass: boolean, over: Partial<ResultRow> = {}): ResultRow => ({ agent, case: c, trial: 1, pass, score: pass ? 1 : 0.5, invalid: false, invalid_reason: null, seconds: 10, tokens_in: 60, tokens_out: 40, wrong_calls: pass ? 0 : 2, extra_calls: 0, failed_checks: pass ? [] : ["expect:balance[0]"], ...over });
+const row = (agent: string, c: string, pass: boolean, over: Partial<ResultRow> = {}): ResultRow => ({ agent, case: c, trial: 1, pass, score: pass ? 1 : 0.5, invalid: false, invalid_reason: null, ungraded: false, skill_loaded: null, seconds: 10, tokens_in: 60, tokens_out: 40, wrong_calls: pass ? 0 : 2, extra_calls: 0, failed_checks: pass ? [] : ["expect:balance[0]"], ...over });
 
 function make(label: string, started: string, rows: ResultRow[], trials = 1): Results {
   return buildResults({
@@ -41,8 +41,8 @@ const second = make("second run", "2026-12-08T09:30:00.000Z", [row("a", "001", t
 describe("totals", () => {
   it("counts passes, features, means and wrong calls", () => {
     expect(first.totals).toEqual([
-      { agent: "a", passed: 2, total: 3, pass_rate: 0.6667, by_feature: { banking: { passed: 1, total: 2 }, banks: { passed: 1, total: 1 } }, mean_seconds: 10, mean_tokens: 100, wrong_calls: 2 },
-      { agent: "b", passed: 1, total: 3, pass_rate: 0.3333, by_feature: { banking: { passed: 0, total: 2 }, banks: { passed: 1, total: 1 } }, mean_seconds: 10, mean_tokens: 100, wrong_calls: 4 },
+      { agent: "a", passed: 2, total: 3, pass_rate: 0.6667, ungraded: 0, skill_loaded: 0, skill_runs: 0, by_split: { train: { passed: 1, total: 2 }, holdout: { passed: 1, total: 1 } }, by_feature: { banking: { passed: 1, total: 2 }, banks: { passed: 1, total: 1 } }, mean_seconds: 10, mean_tokens: 100, wrong_calls: 2 },
+      { agent: "b", passed: 1, total: 3, pass_rate: 0.3333, ungraded: 0, skill_loaded: 0, skill_runs: 0, by_split: { train: { passed: 0, total: 2 }, holdout: { passed: 1, total: 1 } }, by_feature: { banking: { passed: 0, total: 2 }, banks: { passed: 1, total: 1 } }, mean_seconds: 10, mean_tokens: 100, wrong_calls: 4 },
     ]);
   });
 });
@@ -78,8 +78,25 @@ describe("readme", () => {
     expect(text).toContain("| 001 Check balance | ✓ | ✗ |");
     expect(text).toContain("| 002 Send money | ✗ | ⚠ |");
     expect(text).toContain("![chart](chart.svg)");
-    expect(text).toContain("| a | m1 | 2/3 | 66.7% | 10 | 100 | 2 |");
+    expect(text).toContain("| a | m1 | 2/3 | 66.7% | 0 | 10 | 100 | 2 |");
     expect(text).toContain("- b 002: expect:balance[0], invalid: x");
+    expect(text).toContain("- a: train 1/2, held out 1/1");
+  });
+
+  it("leaves ungraded runs out of the pass rate and marks them", () => {
+    const unsure = make("unsure", "2026-12-07T10:00:00.000Z", [row("a", "001", true), row("a", "002", false, { ungraded: true, failed_checks: ["answer:judge[0]"] }), { ...row("a", "001", false, { ungraded: true }), trial: 2 }], 2);
+    expect(unsure.totals[0]).toMatchObject({ passed: 1, total: 1, pass_rate: 1, ungraded: 2 });
+    const text = readme(unsure);
+    expect(text).toContain("| 001 Check balance | 1/1 (+1 ?) |");
+    expect(text).toContain("| 002 Send money | ? |");
+    expect(text).toContain("- a 002 t1 (ungraded): answer:judge[0]");
+  });
+
+  it("says how often the skill loaded and which failures ran without it", () => {
+    const rows = [row("a", "001", true, { skill_loaded: true }), row("a", "002", false, { skill_loaded: false }), row("a", "003", false, { skill_loaded: true })];
+    const text = readme({ ...make("skill", "2026-12-07T10:00:00.000Z", rows), skill: true });
+    expect(text).toContain("- a: the skill loaded in 2 of 3 runs; 1 failure ran without it");
+    expect(text).toContain("- a 002 (skill not loaded): expect:balance[0]");
   });
 
   it("shows n/k for several trials", () => {

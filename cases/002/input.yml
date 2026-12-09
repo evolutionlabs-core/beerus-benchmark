@@ -2,6 +2,7 @@ id: '002'
 title: Quote charges without sending
 feature: banking
 group: shared
+split: train
 why: Checks the agent finds --dry-run instead of computing fees itself or sending a real transfer to see them.
 timeout: 300s
 turns:

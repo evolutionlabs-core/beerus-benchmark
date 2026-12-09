@@ -1,6 +1,6 @@
 import type pg from "pg";
 import type { Judge } from "../grader/answer.js";
-import { gradeRun, type Collected, type Grade } from "../grader/grade.js";
+import { gradeRun, verdictWord, type Collected, type Grade } from "../grader/grade.js";
 import type { Case } from "./cases.js";
 import { loadCalls, upsertGrade } from "./db.js";
 import type { Bindings } from "./fixture.js";
@@ -15,7 +15,7 @@ export async function regrade(db: pg.Client, batch: string, cases: Case[], judge
     const grade = await gradeRun({ input: c.input, gold: c.gold, collected: r.collected as Collected, calls: await loadCalls(db, r.id), bindings: r.bindings as Bindings, judge });
     await upsertGrade(db, r.id, grade);
     out.push(grade);
-    log(`${r.id} ${grade.pass ? "PASS" : "FAIL"}`);
+    log(`${r.id} ${verdictWord(grade)}`);
   }
   return out;
 }

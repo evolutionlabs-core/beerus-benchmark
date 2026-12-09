@@ -2,6 +2,7 @@ id: '014'
 title: Who owes what, then settle
 feature: settlement
 group: shared
+split: train
 why: Positions JSON is in kobo; reporting kobo as naira is the expected mistake. Also covers settle-now and checking settlement
   balances.
 timeout: 300s

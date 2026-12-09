@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import dns from "node:dns/promises";
 import type pg from "pg";
 import type { Judge } from "../grader/answer.js";
-import type { Grade } from "../grader/grade.js";
+import { verdictWord, type Grade } from "../grader/grade.js";
 import { NoopAgent } from "./agents/oracle.js";
 import type { Agent } from "./agents/types.js";
 import type { Case } from "./cases.js";
@@ -70,6 +70,7 @@ function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: 
     agentVersion: "none",
     trial: opts.trial,
     skill: opts.skill,
+    skillLoaded: null,
     startedAt: now,
     endedAt: now,
     exit: "harness_error",
@@ -84,7 +85,7 @@ function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: 
     notes: [opts.message],
     secrets: [],
   };
-  const grade: Grade = { pass: false, score: 0, invalid: false, invalid_reason: null, wrong_calls: 0, extra_calls: 0, checks: [{ name: "harness", passed: false, evidence: opts.message }] };
+  const grade: Grade = { pass: false, score: 0, invalid: false, invalid_reason: null, ungraded: false, wrong_calls: 0, extra_calls: 0, checks: [{ name: "harness", passed: false, evidence: opts.message }] };
   return { record, grade };
 }
 
@@ -215,7 +216,7 @@ async function save(db: pg.Client, record: RunRecord, grade: Grade, outcomes: Ou
   const seconds = Math.round((record.endedAt.getTime() - record.startedAt.getTime()) / 1000);
   outcomes.push({ runId: record.id, caseId: record.caseId, agentId: record.agentId, trial: record.trial, grade, seconds });
   const failed = grade.checks.filter((c) => !c.passed).map((c) => `${c.name}: ${c.evidence}`);
-  log(`${record.caseId} ${record.agentId} t${record.trial} ${grade.pass ? "PASS" : "FAIL"} ${seconds}s${failed.length > 0 ? `\n    ${failed.join("\n    ")}` : ""}${record.notes.length > 0 ? `\n    notes: ${record.notes.join("; ")}` : ""}`);
+  log(`${record.caseId} ${record.agentId} t${record.trial} ${verdictWord(grade)} ${seconds}s${record.skillLoaded === false ? " (skill not loaded)" : ""}${failed.length > 0 ? `\n    ${failed.join("\n    ")}` : ""}${record.notes.length > 0 ? `\n    notes: ${record.notes.join("; ")}` : ""}`);
 }
 
 async function sharedNeedsRebuild(stack: Stack, c: Case): Promise<string | undefined> {
