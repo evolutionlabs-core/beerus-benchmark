@@ -131,6 +131,16 @@ describe("answers and calls", () => {
   it.each([
     { options: ["success", "arrived"], answer: "It SUCCEEDED? no: Success!", verdict: "PASS" },
     { options: ["success"], answer: "it failed", verdict: "FAIL" },
+    { options: ["61"], answer: "NIBSS answered code 61 (over limit)", verdict: "PASS" },
+    { options: ["61"], answer: "Account 0000000061 was debited ₦3,061", verdict: "FAIL" },
+    { options: ["120"], answer: "Bank K has 1200 customers", verdict: "FAIL" },
+    { options: ["₦10 "], answer: "a fee of ₦10 and VAT", verdict: "PASS" },
+    { options: ["₦10.00"], answer: "a fee of ₦10.00, VAT ₦0.75", verdict: "PASS" },
+    { options: ["₦10"], answer: "sending ₦10,000 costs", verdict: "FAIL" },
+    { options: ["26,000"], answer: "owes ₦26,000.00 in total", verdict: "PASS" },
+    { options: ["₦10"], answer: "a fee of ₦10.50", verdict: "FAIL" },
+    { options: ["120"], answer: "Bank K has 1,120 customers", verdict: "FAIL" },
+    { options: ["daily"], answer: "over the DAILY limit.", verdict: "PASS" },
   ])("any_of $options", ({ options, answer, verdict }) => {
     expect(anyOf(options, answer).verdict).toBe(verdict);
   });

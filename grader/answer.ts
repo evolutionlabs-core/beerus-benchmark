@@ -7,9 +7,18 @@ export type Judge = (criterion: string, answer: string) => Promise<AnswerResult>
 
 export const judgeModel = "claude-haiku-5-5";
 
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const wordEdge = /[\p{L}\p{N}]/u;
+
+function wholeWord(option: string): RegExp {
+  const before = wordEdge.test(option.at(0) ?? "") ? "(?<![\\p{L}\\p{N}]|\\p{N}[.,])" : "";
+  const after = wordEdge.test(option.at(-1) ?? "") ? "(?![\\p{L}\\p{N}]|,\\p{N}|\\.(?!0+(?!\\p{N}))\\p{N})" : "";
+  return new RegExp(`${before}${escape(option)}${after}`, "iu");
+}
+
 export function anyOf(options: string[], answer: string): AnswerResult {
-  const lower = answer.toLowerCase();
-  const hit = options.find((o) => lower.includes(o.toLowerCase()));
+  const hit = options.find((o) => wholeWord(o).test(answer));
   if (hit !== undefined) return { verdict: "PASS", evidence: `answer contains ${JSON.stringify(hit)}` };
   return { verdict: "FAIL", evidence: `answer contains none of ${options.map((o) => JSON.stringify(o)).join(", ")}` };
 }

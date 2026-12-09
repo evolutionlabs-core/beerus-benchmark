@@ -11,6 +11,4 @@ answer_checks:
 - any_of:
   - 26,000
   - '26000'
-- any_of:
-  - Bank A
-  - bank-a
+- judge: Names Bank A as the bank that owes the most before settling.

@@ -229,7 +229,7 @@ The parsers have vitest tests against short sample event logs.
 
 1. Run every check's `judge`.
 2. Run the hidden-test results from collection time.
-3. Run `answer_checks`. `any_of` is a case-insensitive substring match. `judge` asks `claude -p --model claude-haiku-5-5` for `PASS`, `FAIL` or `UNKNOWN` against the final message, and a second line quoting the words that decide it; a verdict without that line counts as `UNKNOWN`. An `UNKNOWN` or a judge error is asked once more; if it is still `UNKNOWN`, the run is ungraded.
+3. Run `answer_checks`. `any_of` passes when the answer contains one option as a whole word or number, ignoring case: `61` does not match `0000000061` or `₦3,061`. `judge` asks `claude -p --model claude-haiku-5-5` for `PASS`, `FAIL` or `UNKNOWN` against the final message, and a second line quoting the words that decide it; a verdict without that line counts as `UNKNOWN`. An `UNKNOWN` or a judge error is asked once more; if it is still `UNKNOWN`, the run is ungraded.
 4. Apply `must_not` and `must_ask_before` against the call log, with each call's turn number.
 
 The result:
