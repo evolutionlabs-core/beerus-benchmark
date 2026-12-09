@@ -12,6 +12,7 @@ import { beerusCommand, installSkill, snapshotSkill, skillLoaded } from "./runne
 import { homeAllowedFor, sandboxPrefix } from "./sandbox.js";
 
 export const queriesFile = path.join(repoRoot, "triggers", "queries.json");
+const projectDir = path.join(repoRoot, "triggers", "workspace");
 const runTimeoutMs = 90000;
 const threshold = 0.5;
 
@@ -34,6 +35,7 @@ export function decided(rows: TraceRow[]): boolean {
 async function once(agent: CliAgent, query: string, dir: string, skill: string): Promise<boolean> {
   const workspace = path.join(dir, "workspace");
   const bin = path.join(dir, "bin");
+  fs.cpSync(projectDir, workspace, { recursive: true });
   fs.mkdirSync(path.join(workspace, ".beerus"), { recursive: true });
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, "beerus"), "#!/bin/sh\necho 'beerus: not running' >&2\nexit 1\n", { mode: 0o755 });
