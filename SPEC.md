@@ -219,7 +219,8 @@ Each CLI has an adapter in `harness/agents/` that:
 The parsers have vitest tests against short sample event logs.
 
 - **With the skill:** at batch start, copy the skill folder (`AGENTBENCH_SKILL_DIR`, which must point at the Beerus repo's `skills/beerus`) to the batch's temp folder and hash it as `skill_sha`. Every run installs that snapshot into the workspace's `.claude/skills/beerus` and `.agents/skills/beerus`, so editing the skill mid-batch changes nothing.
-- **Skill loaded:** with the skill, each run records `skill_loaded`: true when a tool named like `skill` was called with `beerus` in its input, or a tool call read `skills/beerus/SKILL.md`. A failure where it is false is a triggering problem, not a problem with the skill's content.
+- **Claude flags:** never pass `--disable-slash-commands`; it disables skills too, so a run with the skill would never be offered it. The agent loader refuses it.
+- **Skill loaded:** with the skill, each run records `skill_loaded`: true when a tool named like `skill` was called with `beerus` in its input, or a tool call read a file in `skills/beerus/` (Read, Grep, or a shell `cat`, `head`, `grep` and the like); listing the folder does not count. A failure where it is false is a triggering problem, not a problem with the skill's content.
 - **Without the skill:** check that no global skill folder (`~/.claude/skills`, `~/.agents/skills`, `~/.config/opencode/skills`) holds a Beerus skill. If one does, refuse to run.
 
 **`when: asked`:** the turn is sent if a sentence in the last paragraph of the agent's last message ends with `?`. If it doesn't, the run moves on, and the missing question fails the `must_ask_before` check.

@@ -1,13 +1,13 @@
 - id: claude-haiku
   cli: claude
   model: claude-haiku-5-5
-  run: [claude, -p, "{prompt}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --disable-slash-commands, --no-chrome]
-  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --disable-slash-commands, --no-chrome]
+  run: [claude, -p, "{prompt}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --no-chrome]
+  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-haiku-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --no-chrome]
 - id: claude-sonnet
   cli: claude
   model: claude-sonnet-5-5
-  run: [claude, -p, "{prompt}", --model, claude-sonnet-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --disable-slash-commands, --no-chrome]
-  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-sonnet-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --disable-slash-commands, --no-chrome]
+  run: [claude, -p, "{prompt}", --model, claude-sonnet-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --no-chrome]
+  resume: [claude, -p, "{prompt}", --resume, "{session}", --model, claude-sonnet-5-5, --output-format, stream-json, --verbose, --permission-mode, bypassPermissions, --strict-mcp-config, --mcp-config, '{"mcpServers":{}}', --setting-sources, project, --no-chrome]
 - id: opencode-deepseek
   cli: opencode
   model: opencode/deepseek-v4.1-flash-free

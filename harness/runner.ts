@@ -124,7 +124,8 @@ export function skillLoaded(rows: TraceRow[]): boolean {
     if (row.type !== "tool_call") return false;
     const input = JSON.stringify(row.input ?? "");
     if (/skill/i.test(row.tool ?? "") && input.includes("beerus")) return true;
-    return /skills\/beerus\b/.test(input) && input.includes("SKILL.md");
+    if (!/skills\/beerus\b/.test(input)) return false;
+    return /^(read|grep)$/i.test(row.tool ?? "") || /\b(cat|head|tail|less|more|sed|awk|grep|rg)\b/.test(input);
   });
 }
 

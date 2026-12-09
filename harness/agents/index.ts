@@ -12,7 +12,8 @@ const specSchema = z
     run: z.array(z.string()).min(1),
     resume: z.array(z.string()).min(1),
   })
-  .strict();
+  .strict()
+  .refine((s) => ![...s.run, ...s.resume].includes("--disable-slash-commands"), { message: "--disable-slash-commands also disables skills; remove it" });
 
 export function loadAgentSpecs(file: string): AgentSpec[] {
   const parsed = z.array(specSchema).safeParse(parse(fs.readFileSync(file, "utf8")));

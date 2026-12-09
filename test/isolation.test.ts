@@ -86,7 +86,11 @@ describe("skill loaded", () => {
     { name: "a Read of SKILL.md", rows: [tool("Read", { file_path: "/w/.claude/skills/beerus/SKILL.md" })], want: true },
     { name: "cat through the shell", rows: [tool("Bash", { command: "cat .agents/skills/beerus/SKILL.md" })], want: true },
     { name: "cd into the skill folder", rows: [tool("Bash", { command: "cd /w/.agents/skills/beerus && cat SKILL.md" })], want: true },
+    { name: "cat with a glob", rows: [tool("Bash", { command: "cat .claude/skills/beerus/* | head -300" })], want: true },
+    { name: "a Read of a reference", rows: [tool("Read", { file_path: "/w/.claude/skills/beerus/references/business-api.md" })], want: true },
+    { name: "a Grep in the skill folder", rows: [tool("Grep", { path: "/w/.agents/skills/beerus", pattern: "apply" })], want: true },
     { name: "only listing skills", rows: [tool("Bash", { command: "ls .claude/skills" })], want: false },
+    { name: "only listing the skill folder", rows: [tool("Bash", { command: "ls -la .claude/skills/beerus" })], want: false },
     { name: "beerus calls alone", rows: [tool("Bash", { command: "beerus get banks" })], want: false },
     { name: "a message naming the path", rows: [{ type: "message" as const, text: "see .claude/skills/beerus/SKILL.md" }], want: false },
   ])("$name", ({ rows, want }) => {
