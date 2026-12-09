@@ -1,3 +1,4 @@
+import path from "node:path";
 import { execFileSync } from "node:child_process";
 import dns from "node:dns/promises";
 import type pg from "pg";
@@ -7,8 +8,9 @@ import { NoopAgent } from "./agents/oracle.js";
 import type { Agent } from "./agents/types.js";
 import type { Case } from "./cases.js";
 import { endBatch, insertBatch, insertRun, upsertGrade } from "./db.js";
-import { realBeerus, repoRoot, slot, type Slot } from "./paths.js";
-import { executeCase, type RunRecord } from "./runner.js";
+import { realBeerus, repoRoot, runsRoot, slot, type Slot } from "./paths.js";
+import { treeHash } from "./hash.js";
+import { executeCase, snapshotSkill, type RunRecord } from "./runner.js";
 import { sleep } from "./proc.js";
 import { Stack } from "./stack.js";
 
@@ -71,6 +73,7 @@ function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: 
     trial: opts.trial,
     skill: opts.skill,
     skillLoaded: null,
+    agentMs: 0,
     startedAt: now,
     endedAt: now,
     exit: "harness_error",
@@ -85,7 +88,7 @@ function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: 
     notes: [opts.message],
     secrets: [],
   };
-  const grade: Grade = { pass: false, score: 0, invalid: false, invalid_reason: null, ungraded: false, wrong_calls: 0, extra_calls: 0, checks: [{ name: "harness", passed: false, evidence: opts.message }] };
+  const grade: Grade = { pass: false, score: 0, invalid: false, invalid_reason: null, ungraded: false, wrong_calls: 0, checks: [{ name: "harness", passed: false, evidence: opts.message }] };
   return { record, grade };
 }
 
@@ -94,7 +97,8 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
   const id = batchId(plan.kind);
   const agents = agentsFor(plan.kind, plan.agents);
   const names = agents.map((a) => (typeof a === "string" ? a : a.id));
-  await insertBatch(db, { id, started_at: new Date(), ended_at: null, beerus_version: beerusVersion(), git_sha: gitSha(), kind: plan.kind, label: plan.label, skill: plan.skill, trials: plan.trials, agents: names, cases: plan.cases.map((c) => c.id) });
+  const skillSource = plan.skill ? snapshotSkill(path.join(runsRoot, id, "skill")) : null;
+  await insertBatch(db, { id, started_at: new Date(), ended_at: null, beerus_version: beerusVersion(), git_sha: gitSha(), kind: plan.kind, label: plan.label, skill: plan.skill, skill_sha: skillSource === null ? null : treeHash([skillSource]), cases_sha: treeHash(plan.cases.map((c) => c.dir)), trials: plan.trials, agents: names, cases: plan.cases.map((c) => c.id) });
   const outcomes: Outcome[] = [];
   let saving = Promise.resolve();
 
@@ -107,7 +111,7 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
     const agentId = typeof agent === "string" ? agent : agent.id;
     let done: { record: RunRecord; grade: Grade };
     try {
-      done = await executeCase({ batchId: id, trial, skill: plan.skill, case: c, agent, sharedStack: stack, slot: s }, judge);
+      done = await executeCase({ batchId: id, trial, skill: plan.skill, case: c, agent, sharedStack: stack, slot: s, skillSource }, judge);
     } catch (err) {
       done = failedRecord({ batchId: id, c, agentId, trial, skill: plan.skill, message: (err as Error).message });
     }

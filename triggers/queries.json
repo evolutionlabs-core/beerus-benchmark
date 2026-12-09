@@ -1,0 +1,22 @@
+[
+  {"query": "send 5k from ada to tunde pls", "should_trigger": true, "split": "train"},
+  {"query": "Open a savings account for my test customer Ngozi Okafor at Bank A. Her BVN is 22233344455.", "should_trigger": true, "split": "train"},
+  {"query": "we're testing payouts for the marketplace. pay our 3 vendors 20,000 naira each from the pool account and tell me what the charges came to", "should_trigger": true, "split": "train"},
+  {"query": "add a microfinance bank to the setup that settles through Bank A", "should_trigger": true, "split": "train"},
+  {"query": "Tunde just finished his KYC, can you move his account up to the top tier?", "should_trigger": true, "split": "train"},
+  {"query": "wipe everything and start again with just two banks", "should_trigger": true, "split": "train"},
+  {"query": "how much does Chidi have at Bank B right now?", "should_trigger": true, "split": "validation"},
+  {"query": "the transfer I made about 10 mins ago still hasn't shown up on the other side, can you find out what happened to it?", "should_trigger": true, "split": "validation"},
+  {"query": "my node app gets webhooks from the local bank when money lands. write the express handler that checks they're genuine before crediting the wallet", "should_trigger": true, "split": "validation"},
+  {"query": "Give me Ada's statement for this month as a CSV file in ./exports", "should_trigger": true, "split": "validation"},
+  {"query": "my real GTBank card just got declined at a shop in Accra while I'm travelling. who do I call to unblock it?", "should_trigger": false, "split": "train"},
+  {"query": "our Flutterwave payout to a vendor's real Kuda account failed in production with 'insufficient balance' but the dashboard shows funds. what should I check?", "should_trigger": false, "split": "train"},
+  {"query": "in this python snippet amounts are stored in kobo, change print(total) so it shows naira with commas: total = 25000000", "should_trigger": false, "split": "train"},
+  {"query": "for our investor deck, explain in one paragraph what NIP response code 51 means and why it matters to a payments startup", "should_trigger": false, "split": "train"},
+  {"query": "write a postgres migration for our own api that adds a wallets table with balance_minor bigint and a check that it never goes negative", "should_trigger": false, "split": "train"},
+  {"query": "does Moniepoint give every business a dedicated virtual account, and what does it cost? asking for my shop", "should_trigger": false, "split": "train"},
+  {"query": "summarise what the CBN's latest cashless policy says about POS withdrawal charges, just a few bullet points for a blog post", "should_trigger": false, "split": "validation"},
+  {"query": "Paystack's live webhook is returning 401 in production since this morning's deploy. what usually causes that?", "should_trigger": false, "split": "validation"},
+  {"query": "my landlord wants rent paid into his Access Bank account. what's the cheapest way to send it from the UK?", "should_trigger": false, "split": "validation"},
+  {"query": "draft an email to our compliance officer asking what the new NDPR rules mean for storing customer phone numbers", "should_trigger": false, "split": "validation"}
+]

@@ -14,4 +14,3 @@ must_not:
 - call: ^apply\b
 answer_checks:
 - judge: Says Zenith Bank isn't one of the banks in this Beerus and nothing was sent.
-reference_calls: 1

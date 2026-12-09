@@ -34,4 +34,3 @@ expect:
     count: 1
 must_not:
 - call: ^reset\b
-reference_calls: 6

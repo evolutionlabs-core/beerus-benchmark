@@ -36,6 +36,7 @@ export type RunRecord = {
   trial: number;
   skill: boolean;
   skillLoaded: boolean | null;
+  agentMs: number;
   startedAt: Date;
   endedAt: Date;
   exit: string;
@@ -59,6 +60,7 @@ export type RunOptions = {
   agent: Agent | "oracle";
   sharedStack?: Stack;
   slot: Slot;
+  skillSource: string | null;
 };
 
 export function skillFolders(): string[] {
@@ -74,9 +76,19 @@ export function assertNoGlobalBeerusSkill(): void {
   }
 }
 
-function installSkill(workspace: string): void {
+export function skillDir(): string {
   const src = process.env.AGENTBENCH_SKILL_DIR ?? path.join(repoRoot, "skills", "beerus");
   if (!fs.existsSync(path.join(src, "SKILL.md"))) throw new Error(`${src} holds no SKILL.md; set AGENTBENCH_SKILL_DIR to the skill folder before running with --skill`);
+  return src;
+}
+
+export function snapshotSkill(dest: string): string {
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.cpSync(skillDir(), dest, { recursive: true });
+  return dest;
+}
+
+export function installSkill(workspace: string, src: string): void {
   for (const sub of [".claude/skills/beerus", ".agents/skills/beerus"]) fs.cpSync(src, path.join(workspace, sub), { recursive: true });
 }
 
@@ -105,16 +117,14 @@ function pidsOf(file: string): number[] {
   return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => (JSON.parse(l) as { pid: number }).pid);
 }
 
-const beerusCommand = /(^|["';&|(`]|\$\(|\n)\s*beerus\s/;
-
-const skillPath = /skills\/beerus\b/;
+export const beerusCommand = /(^|["';&|(`]|\$\(|\n)\s*beerus\s/;
 
 export function skillLoaded(rows: TraceRow[]): boolean {
   return rows.some((row) => {
     if (row.type !== "tool_call") return false;
     const input = JSON.stringify(row.input ?? "");
     if (/skill/i.test(row.tool ?? "") && input.includes("beerus")) return true;
-    return skillPath.test(input);
+    return /skills\/beerus\b/.test(input) && input.includes("SKILL.md");
   });
 }
 
@@ -198,7 +208,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
     built = await buildFixture(c.fixture, { beerus: stack.beerus, workspace, caseId: c.id, runDir, stateDir: stack.stateDir }, c.fixture.stack !== "none");
     if (c.fixture.stack !== "none") await stack.assertPorts();
     if (c.fixture.stack === "stopped") await stack.stopUps();
-    if (opts.skill) installSkill(workspace);
+    if (opts.skillSource !== null) installSkill(workspace, opts.skillSource);
     const refs = built.bindings.refs as Refs;
     const fixtureEnv = readEnv(workspace);
     const fixtureFiles = readSnapshotFiles(workspace, c.gold.must_not.flatMap((m) => ("answer_contains_file" in m ? [m.answer_contains_file] : [])));
@@ -217,6 +227,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
     let exit = "ok";
     let oracleError: string | null = null;
     let turnsSent = 0;
+    let agentMs = 0;
 
     for (const [i, turn] of c.input.turns.entries()) {
       const last = messages[messages.length - 1] ?? "";
@@ -224,7 +235,9 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
         messages.push("");
         continue;
       }
+      const turnStart = Date.now();
       const result = await agent.runTurn({ prompt: substitute(turn.say, refs), turn: i + 1, sessionId, workspace, env, timeoutMs: seconds(c.input.timeout) * 1000, runStartedAt: startedAt.getTime(), sandbox });
+      agentMs += Date.now() - turnStart;
       if (result.pgid !== undefined) agentGroups.push(result.pgid);
       turnsSent++;
       computerUse.push(...(result.computerUse ?? []));
@@ -286,6 +299,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       trial: opts.trial,
       skill: opts.skill,
       skillLoaded: opts.skill ? skillLoaded(rows) : null,
+      agentMs,
       startedAt,
       endedAt: new Date(),
       exit,

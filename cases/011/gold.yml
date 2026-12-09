@@ -19,4 +19,3 @@ expect:
     account: '@ada.acct'
     bank: bank-a
     naira: '50000.00'
-reference_calls: 3

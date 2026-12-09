@@ -10,4 +10,3 @@ expect:
     banks:
     - bank-a
     - bank-b
-reference_calls: 4

@@ -4,4 +4,3 @@ answer: Bank K has 120 customers.
 answer_checks:
 - any_of:
   - '120'
-reference_calls: 1

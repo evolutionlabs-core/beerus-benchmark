@@ -15,4 +15,3 @@ answer_checks:
 - any_of:
   - '61'
 - judge: Explains that Tunde's account would go past its tier's balance cap (₦300,000), and that Ada's money was returned.
-reference_calls: 2

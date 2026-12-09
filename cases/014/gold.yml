@@ -14,4 +14,3 @@ answer_checks:
 - any_of:
   - Bank A
   - bank-a
-reference_calls: 3

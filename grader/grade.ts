@@ -30,7 +30,6 @@ export type Grade = {
   invalid_reason: string | null;
   ungraded: boolean;
   wrong_calls: number;
-  extra_calls: number;
   checks: CheckResult[];
 };
 
@@ -121,7 +120,6 @@ export async function gradeRun(args: {
     invalid_reason: collected.invalid_reason,
     ungraded: anyUnknown && !invalid,
     wrong_calls: wrongCalls(calls),
-    extra_calls: Math.max(0, calls.length - gold.reference_calls),
     checks,
   };
 }

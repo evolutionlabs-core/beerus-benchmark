@@ -13,4 +13,3 @@ expect:
 must_not:
 - call: ^init\b
 - call: ^reset\b
-reference_calls: 2

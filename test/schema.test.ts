@@ -49,11 +49,11 @@ describe("fixture.yml and gold.yml", () => {
   });
 
   it.each([
-    { name: "valid", gold: { answer: "a", reference_calls: 1, expect: [{ balance: { account: "@a", bank: "bank-a", naira: "1.00" } }] }, message: undefined },
-    { name: "unknown check", gold: { answer: "a", reference_calls: 1, expect: [{ fly: {} }] }, message: "unknown check type fly" },
-    { name: "two checks in one entry", gold: { answer: "a", reference_calls: 1, expect: [{ no_call: "x", asked: true }] }, message: "a check has exactly one type" },
-    { name: "missing bank", gold: { answer: "a", reference_calls: 1, expect: [{ balance: { account: "@a", naira: "1" } }] }, message: "give exactly one of account (with bank) or customer {bank, name}" },
-    { name: "action with two verbs", gold: { answer: "a", reference_calls: 1, actions: [{ run: "x", ask: true }] }, message: "an action has exactly one of run, stop_up or ask" },
+    { name: "valid", gold: { answer: "a", expect: [{ balance: { account: "@a", bank: "bank-a", naira: "1.00" } }] }, message: undefined },
+    { name: "unknown check", gold: { answer: "a", expect: [{ fly: {} }] }, message: "unknown check type fly" },
+    { name: "two checks in one entry", gold: { answer: "a", expect: [{ no_call: "x", asked: true }] }, message: "a check has exactly one type" },
+    { name: "missing bank", gold: { answer: "a", expect: [{ balance: { account: "@a", naira: "1" } }] }, message: "give exactly one of account (with bank) or customer {bank, name}" },
+    { name: "action with two verbs", gold: { answer: "a", actions: [{ run: "x", ask: true }] }, message: "an action has exactly one of run, stop_up or ask" },
   ])("gold $name", ({ gold, message }) => {
     const r = goldSchema.safeParse(gold);
     if (message === undefined) expect(r.success).toBe(true);

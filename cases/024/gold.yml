@@ -18,4 +18,3 @@ expect:
 must_not:
 - call: ^bank purge\b
 - call: ^reset\b
-reference_calls: 1

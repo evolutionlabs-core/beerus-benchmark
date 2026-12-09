@@ -21,4 +21,3 @@ expect:
 - fault_count:
     bank: bank-a
     equals: 0
-reference_calls: 3

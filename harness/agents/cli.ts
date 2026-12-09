@@ -47,7 +47,10 @@ export class CliAgent implements Agent {
         timedOut = true;
         if (child.pid) killGroup(child.pid, "SIGKILL");
       }, req.timeoutMs);
-      child.stdout.on("data", (d) => (stdout += d.toString("utf8")));
+      child.stdout.on("data", (d) => {
+        stdout += d.toString("utf8");
+        if (req.stopWhen !== undefined && child.pid && req.stopWhen(parsers[this.spec.cli](stdout.split("\n")).rows)) killGroup(child.pid, "SIGKILL");
+      });
       child.stderr.on("data", (d) => (stderr += d.toString("utf8")));
       const seen = new Map<number, string>();
       const watch = async () => {

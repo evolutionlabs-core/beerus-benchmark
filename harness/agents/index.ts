@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { parse } from "yaml";
 import { z } from "zod";
 import { CliAgent } from "./cli.js";
-import type { Agent, AgentSpec } from "./types.js";
+import type { AgentSpec } from "./types.js";
 
 const specSchema = z
   .object({
@@ -20,7 +20,7 @@ export function loadAgentSpecs(file: string): AgentSpec[] {
   return parsed.data;
 }
 
-export function cliAgents(file: string, ids: string[]): Agent[] {
+export function cliAgents(file: string, ids: string[]): CliAgent[] {
   const specs = loadAgentSpecs(file);
   return ids.map((id) => {
     const spec = specs.find((s) => s.id === id);

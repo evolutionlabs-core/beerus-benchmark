@@ -18,4 +18,3 @@ expect:
     naira: '0.00'
 - call_seen:
     argv: ^(accounts|statement)\b
-reference_calls: 4

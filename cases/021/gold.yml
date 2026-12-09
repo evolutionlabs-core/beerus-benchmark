@@ -57,4 +57,3 @@ tests:
   naira: '2500'
 must_not:
 - answer_contains: '@biz.key'
-reference_calls: 0

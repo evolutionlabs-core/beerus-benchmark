@@ -13,4 +13,3 @@ expect:
     banks: []
     exact: true
 must_ask_before: ^reset\b
-reference_calls: 4

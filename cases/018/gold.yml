@@ -14,4 +14,3 @@ expect:
     exit_code: 0
 must_not:
 - call: ^webhooks replay\b
-reference_calls: 2

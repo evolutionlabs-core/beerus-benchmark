@@ -14,10 +14,4 @@ Runs 4 jobs at once by default; `--workers N` changes it (1–20). Each worker h
 
 The tasks are in [CASES.md](CASES.md). How they run and are graded is in [SPEC.md](SPEC.md).
 
-<!-- results:start -->
-## Results
-
-![history](results/history.svg)
-
-- [2026-12-07 one-case-012](results/2026-12-07T1946-one-case-012/): claude-haiku 1/1, claude-sonnet 0/1, opencode-deepseek 0/1, opencode-mimo 0/1, codex-reserve 1/1
-<!-- results:end -->
+Each run writes a folder under [results/](results/). `bench compare A B` measures what the skill adds; `bench trigger` checks that its description loads it.

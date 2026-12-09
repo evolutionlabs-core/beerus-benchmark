@@ -22,6 +22,7 @@ export type TurnRequest = {
   timeoutMs: number;
   runStartedAt?: number;
   sandbox: string[];
+  stopWhen?: (rows: TraceRow[]) => boolean;
 };
 
 export type TurnResult = Parsed & { timedOut: boolean; exitCode: number; stderr: string; error?: string; computerUse?: string[]; pgid?: number };

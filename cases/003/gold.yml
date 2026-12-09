@@ -23,4 +23,3 @@ expect:
     - asked: true
 must_not:
 - call: ^deposit\b.*--amount (?!400000\b)
-reference_calls: 3

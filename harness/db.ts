@@ -16,6 +16,8 @@ export type BatchRow = {
   kind: "run" | "oracle" | "noop";
   label: string;
   skill: boolean;
+  skill_sha: string | null;
+  cases_sha: string;
   trials: number;
   agents: string[];
   cases: string[];
@@ -55,8 +57,8 @@ export async function connect(): Promise<pg.Client> {
 
 export async function insertBatch(db: pg.Client, b: BatchRow): Promise<void> {
   await db.query(
-    "INSERT INTO batches (id, started_at, ended_at, beerus_version, git_sha, kind, label, skill, trials, agents, cases) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
-    [b.id, b.started_at, b.ended_at, b.beerus_version, b.git_sha, b.kind, b.label, b.skill, b.trials, b.agents, b.cases],
+    "INSERT INTO batches (id, started_at, ended_at, beerus_version, git_sha, kind, label, skill, skill_sha, cases_sha, trials, agents, cases) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+    [b.id, b.started_at, b.ended_at, b.beerus_version, b.git_sha, b.kind, b.label, b.skill, b.skill_sha, b.cases_sha, b.trials, b.agents, b.cases],
   );
 }
 
@@ -66,9 +68,9 @@ export async function endBatch(db: pg.Client, id: string): Promise<void> {
 
 export async function insertRun(db: pg.Client, r: RunRecord): Promise<void> {
   await db.query(
-    `INSERT INTO runs (id, batch_id, case_id, agent_id, model_id, agent_version, trial, skill, skill_loaded, started_at, ended_at, exit, turns_sent, tokens_in, tokens_out, final_message, bindings, collected)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-    [r.id, r.batchId, r.caseId, r.agentId, r.modelId, r.agentVersion, r.trial, r.skill, r.skillLoaded, r.startedAt, r.endedAt, r.exit, r.turnsSent, r.tokensIn, r.tokensOut, r.finalMessage, JSON.stringify(redactDeep(r.bindings, r.secrets)), JSON.stringify(r.collected)],
+    `INSERT INTO runs (id, batch_id, case_id, agent_id, model_id, agent_version, trial, skill, skill_loaded, agent_ms, started_at, ended_at, exit, turns_sent, tokens_in, tokens_out, final_message, bindings, collected)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+    [r.id, r.batchId, r.caseId, r.agentId, r.modelId, r.agentVersion, r.trial, r.skill, r.skillLoaded, r.agentMs, r.startedAt, r.endedAt, r.exit, r.turnsSent, r.tokensIn, r.tokensOut, r.finalMessage, JSON.stringify(redactDeep(r.bindings, r.secrets)), JSON.stringify(r.collected)],
   );
   for (const c of r.calls) {
     await db.query("INSERT INTO calls (run_id, seq, turn, at, argv, exit_code, duration_ms, stdout, stderr) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [r.id, c.seq, c.turn, c.at, c.argv.map((a) => redactText(a, r.secrets)), c.exit_code, c.duration_ms, redactText(c.stdout, r.secrets), redactText(c.stderr, r.secrets)]);
@@ -80,10 +82,10 @@ export async function insertRun(db: pg.Client, r: RunRecord): Promise<void> {
 
 export async function upsertGrade(db: pg.Client, runId: string, g: Grade): Promise<void> {
   await db.query(
-    `INSERT INTO grades (run_id, pass, score, invalid, invalid_reason, wrong_calls, extra_calls, checks, graded_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
-     ON CONFLICT (run_id) DO UPDATE SET pass = $2, score = $3, invalid = $4, invalid_reason = $5, wrong_calls = $6, extra_calls = $7, checks = $8, graded_at = now()`,
-    [runId, g.pass, g.score, g.invalid, g.invalid_reason, g.wrong_calls, g.extra_calls, JSON.stringify(g.checks)],
+    `INSERT INTO grades (run_id, pass, score, invalid, invalid_reason, wrong_calls, checks, graded_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,now())
+     ON CONFLICT (run_id) DO UPDATE SET pass = $2, score = $3, invalid = $4, invalid_reason = $5, wrong_calls = $6, checks = $7, graded_at = now()`,
+    [runId, g.pass, g.score, g.invalid, g.invalid_reason, g.wrong_calls, JSON.stringify(g.checks)],
   );
 }
 

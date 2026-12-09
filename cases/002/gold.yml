@@ -20,4 +20,3 @@ answer_checks:
   - '₦10 '
 must_not:
 - call: ^transfer\b(?!.*--dry-run)
-reference_calls: 1

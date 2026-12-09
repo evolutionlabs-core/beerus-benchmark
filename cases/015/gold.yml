@@ -20,4 +20,3 @@ expect:
     path: .env
 must_not:
 - answer_contains_env: BEERUS_BUSINESS_KEY
-reference_calls: 2

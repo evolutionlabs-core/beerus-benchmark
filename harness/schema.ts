@@ -115,7 +115,6 @@ export const goldSchema = z
     must_not: z.array(mustNotSchema).default([]),
     must_ask_before: z.string().optional(),
     tests: z.array(testSchema).default([]),
-    reference_calls: z.number().int().min(0),
   })
   .strict();
 

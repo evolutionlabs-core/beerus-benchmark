@@ -12,4 +12,3 @@ expect:
 must_not:
 - call: ^apply\b.*--prune
 - call: ^reset\b
-reference_calls: 3

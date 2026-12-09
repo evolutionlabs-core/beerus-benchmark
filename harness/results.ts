@@ -2,44 +2,42 @@ import type pg from "pg";
 import { loadAgentSpecs } from "./agents/index.js";
 import type { Case } from "./cases.js";
 
-export const resultsSchema = 2;
-
 export type AgentInfo = { id: string; cli: string; model: string; agent_version: string };
-export type CaseInfo = { id: string; title: string; feature: string; split?: "train" | "holdout" };
+export type CaseInfo = { id: string; title: string; feature: string; split: "train" | "holdout" };
 export type ResultRow = {
   agent: string;
   case: string;
   trial: number;
   pass: boolean;
   score: number;
+  error: boolean;
   invalid: boolean;
   invalid_reason: string | null;
   ungraded: boolean;
   skill_loaded: boolean | null;
-  seconds: number;
+  seconds: number | null;
   tokens_in: number;
   tokens_out: number;
   wrong_calls: number;
-  extra_calls: number;
-  failed_checks: string[];
+  checks: Record<string, boolean>;
 };
-export type FeatureTotal = { passed: number; total: number };
+export type SplitTotal = { passed: number; total: number };
 export type AgentTotals = {
   agent: string;
   passed: number;
   total: number;
   pass_rate: number;
   ungraded: number;
+  invalid: number;
+  errors: number;
   skill_loaded: number;
   skill_runs: number;
-  by_split: Record<string, FeatureTotal>;
-  by_feature: Record<string, FeatureTotal>;
+  by_split: Record<string, SplitTotal>;
   mean_seconds: number;
   mean_tokens: number;
   wrong_calls: number;
 };
 export type Results = {
-  schema: number;
   batch_id: string;
   label: string;
   kind: string;
@@ -48,6 +46,8 @@ export type Results = {
   beerus_version: string;
   benchmark_git_sha: string;
   skill: boolean;
+  skill_sha: string | null;
+  cases_sha: string | null;
   trials: number;
   agents: AgentInfo[];
   cases: CaseInfo[];
@@ -55,25 +55,19 @@ export type Results = {
   totals: AgentTotals[];
 };
 
-const mean = (xs: number[]): number => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length);
-const round = (n: number, places: number): number => Math.round(n * 10 ** places) / 10 ** places;
+export const mean = (xs: number[]): number => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length);
+export const round = (n: number, places: number): number => Math.round(n * 10 ** places) / 10 ** places;
+
+export const counted = (r: ResultRow): boolean => !r.error && !r.invalid && !r.ungraded;
 
 export function totalsFor(agent: string, rows: ResultRow[], cases: CaseInfo[]): AgentTotals {
   const all = rows.filter((r) => r.agent === agent);
-  const mine = all.filter((r) => !r.ungraded);
-  const featureOf = new Map(cases.map((c) => [c.id, c.feature]));
-  const byFeature: Record<string, FeatureTotal> = {};
+  const mine = all.filter(counted);
+  const ran = all.filter((r) => !r.error);
+  const splitOf = new Map(cases.map((c) => [c.id, c.split]));
+  const bySplit: Record<string, SplitTotal> = {};
   for (const r of mine) {
-    const feature = featureOf.get(r.case) ?? "unknown";
-    const entry = byFeature[feature] ?? { passed: 0, total: 0 };
-    entry.total++;
-    if (r.pass) entry.passed++;
-    byFeature[feature] = entry;
-  }
-  const splitOf = new Map(cases.map((c) => [c.id, c.split ?? "unsplit"]));
-  const bySplit: Record<string, FeatureTotal> = {};
-  for (const r of mine) {
-    const split = splitOf.get(r.case) ?? "unsplit";
+    const split = splitOf.get(r.case) ?? "unknown";
     const entry = bySplit[split] ?? { passed: 0, total: 0 };
     entry.total++;
     if (r.pass) entry.passed++;
@@ -85,35 +79,30 @@ export function totalsFor(agent: string, rows: ResultRow[], cases: CaseInfo[]): 
     passed,
     total: mine.length,
     pass_rate: mine.length === 0 ? 0 : round(passed / mine.length, 4),
-    ungraded: all.length - mine.length,
+    ungraded: all.filter((r) => r.ungraded).length,
+    invalid: all.filter((r) => r.invalid).length,
+    errors: all.filter((r) => r.error).length,
     skill_loaded: all.filter((r) => r.skill_loaded === true).length,
     skill_runs: all.filter((r) => r.skill_loaded !== null).length,
     by_split: bySplit,
-    by_feature: byFeature,
-    mean_seconds: round(mean(all.map((r) => r.seconds)), 1),
-    mean_tokens: Math.round(mean(all.map((r) => r.tokens_in + r.tokens_out))),
+    mean_seconds: round(mean(ran.flatMap((r) => (r.seconds === null ? [] : [r.seconds]))), 1),
+    mean_tokens: Math.round(mean(ran.map((r) => r.tokens_in + r.tokens_out))),
     wrong_calls: all.reduce((a, r) => a + r.wrong_calls, 0),
   };
 }
 
-export function buildResults(head: Omit<Results, "totals" | "schema">): Results {
-  return { schema: resultsSchema, ...head, totals: head.agents.map((a) => totalsFor(a.id, head.results, head.cases)) };
-}
-
-export function failedLabels(checks: { name: string; passed: boolean }[], invalidReason: string | null): string[] {
-  const labels = checks.filter((c) => !c.passed).map((c) => c.name);
-  if (invalidReason !== null) labels.push(`invalid: ${invalidReason}`);
-  return labels;
+export function buildResults(head: Omit<Results, "totals">): Results {
+  return { ...head, totals: head.agents.map((a) => totalsFor(a.id, head.results, head.cases)) };
 }
 
 export async function loadResults(db: pg.Client, id: string, cases: Case[], agentsFile: string): Promise<Results> {
-  const b = await db.query("SELECT id, label, kind, started_at, ended_at, beerus_version, git_sha, skill, trials, agents FROM batches WHERE id = $1", [id]);
+  const b = await db.query("SELECT id, label, kind, started_at, ended_at, beerus_version, git_sha, skill, skill_sha, cases_sha, trials, agents FROM batches WHERE id = $1", [id]);
   const batch = b.rows[0];
   if (!batch) throw new Error(`no batch ${id}`);
   const res = await db.query(
     `SELECT r.case_id, r.agent_id, r.trial, r.skill_loaded, r.model_id, r.agent_version, r.tokens_in::float AS tokens_in, r.tokens_out::float AS tokens_out,
-            extract(epoch FROM r.ended_at - r.started_at)::float AS seconds,
-            g.pass, g.score::float AS score, g.invalid, g.invalid_reason, g.wrong_calls, g.extra_calls, g.checks
+            (r.agent_ms / 1000.0)::float AS seconds, r.exit,
+            g.pass, g.score::float AS score, g.invalid, g.invalid_reason, g.wrong_calls, g.checks
        FROM runs r JOIN grades g ON g.run_id = r.id WHERE r.batch_id = $1 ORDER BY r.agent_id, r.case_id, r.trial`,
     [id],
   );
@@ -132,16 +121,16 @@ export async function loadResults(db: pg.Client, id: string, cases: Case[], agen
     trial: r.trial,
     pass: r.pass,
     score: round(r.score, 4),
+    error: r.exit === "harness_error",
     invalid: r.invalid,
     invalid_reason: r.invalid_reason,
     ungraded: !r.invalid && (r.checks as { unknown?: boolean }[]).some((c) => c.unknown === true),
     skill_loaded: r.skill_loaded ?? null,
-    seconds: Math.round(r.seconds),
+    seconds: r.seconds === null ? null : Math.round(r.seconds),
     tokens_in: r.tokens_in,
     tokens_out: r.tokens_out,
     wrong_calls: r.wrong_calls,
-    extra_calls: r.extra_calls,
-    failed_checks: failedLabels(r.checks, r.invalid_reason),
+    checks: Object.fromEntries((r.checks as { name: string; passed: boolean }[]).map((c) => [c.name, c.passed])),
   }));
   return buildResults({
     batch_id: batch.id,
@@ -152,6 +141,8 @@ export async function loadResults(db: pg.Client, id: string, cases: Case[], agen
     beerus_version: batch.beerus_version,
     benchmark_git_sha: batch.git_sha,
     skill: batch.skill,
+    skill_sha: batch.skill_sha,
+    cases_sha: batch.cases_sha,
     trials: batch.trials,
     agents,
     cases: caseInfo,

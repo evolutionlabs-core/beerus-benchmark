@@ -1,21 +1,23 @@
+import fs from "node:fs";
+import path from "node:path";
 import { claudeJudge } from "../grader/answer.js";
 import { cliAgents } from "./agents/index.js";
 import { runBatch, type Kind, type Outcome } from "./batch.js";
 import { inSplit, loadCases, validateAll } from "./cases.js";
 import { connect } from "./db.js";
-import { exportBatch } from "./export.js";
-import { agentsFile, defaultCasesDir } from "./paths.js";
+import { agentsFile, defaultCasesDir, resultsDir } from "./paths.js";
 import { regrade } from "./regrade.js";
 import { compare, loadResultsFile } from "./compare.js";
-import { rebuildHistory, writeRun } from "./report.js";
+import { folderName, writeRun } from "./report.js";
 import { loadResults } from "./results.js";
 import { assertNoGlobalBeerusSkill } from "./runner.js";
+import { loadQueries, runTriggers, triggerText } from "./trigger.js";
 
 type Flags = { positional: string[]; values: Record<string, string>; bools: Set<string> };
 
-const valueFlags = new Set(["agents", "cases", "split", "trials", "cases-dir", "label", "workers"]);
+const valueFlags = new Set(["agents", "cases", "split", "trials", "cases-dir", "label", "workers", "runs"]);
 const defaultWorkers = 4;
-const boolFlags = new Set(["skill", "md"]);
+const boolFlags = new Set(["skill"]);
 
 function parseFlags(args: string[]): Flags {
   const out: Flags = { positional: [], values: {}, bools: new Set() };
@@ -43,8 +45,8 @@ const usage = `usage: npm run bench -- COMMAND
   noop [--cases ...] [--workers N] [--cases-dir DIR]
   grade BATCH_ID [--cases-dir DIR]
   report BATCH_ID [--cases-dir DIR]
-  compare RUN_A RUN_B [--md]
-  export BATCH_ID`;
+  compare RUN_A RUN_B
+  trigger --agents A,B --label TEXT [--runs 3] [--workers N]`;
 
 function workerCount(value: string | undefined): number {
   if (value === undefined) return defaultWorkers;
@@ -64,9 +66,7 @@ function summarise(kind: Kind, outcomes: Outcome[]): number {
 async function writeReport(db: Awaited<ReturnType<typeof connect>>, id: string, casesDir: string): Promise<string> {
   const results = await loadResults(db, id, loadCases(casesDir), agentsFile);
   if (results.kind !== "run") throw new Error(`batch ${id} is an ${results.kind} batch; only run batches are written to results`);
-  const dir = writeRun(results);
-  rebuildHistory();
-  return dir;
+  return writeRun(results);
 }
 
 async function main(): Promise<number> {
@@ -129,19 +129,21 @@ async function main(): Promise<number> {
     case "compare": {
       const [a, b] = flags.positional;
       if (!a || !b) throw new Error("compare needs two run folders or results.json paths");
-      console.log(compare(loadResultsFile(a), loadResultsFile(b), flags.bools.has("md")));
+      console.log(compare(loadResultsFile(a), loadResultsFile(b)));
       return 0;
     }
-    case "export": {
-      const id = flags.positional[0];
-      if (!id) throw new Error("export needs a batch id");
-      const db = await connect();
-      try {
-        console.log(await exportBatch(db, id));
-        return 0;
-      } finally {
-        await db.end();
-      }
+    case "trigger": {
+      if (!flags.values.agents) throw new Error("trigger needs --agents");
+      if (!flags.values.label) throw new Error("trigger needs --label");
+      const runs = Number(flags.values.runs ?? 3);
+      if (!Number.isInteger(runs) || runs < 1) throw new Error(`--runs must be a whole number of 1 or more, not ${flags.values.runs}`);
+      const report = await runTriggers(cliAgents(agentsFile, flags.values.agents.split(",")), loadQueries(), runs, workerCount(flags.values.workers), console.log);
+      const now = new Date().toISOString();
+      const dir = path.join(resultsDir, folderName({ started_at: now, label: `trigger ${flags.values.label}` }));
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "trigger.json"), JSON.stringify(report, null, 2) + "\n");
+      console.log(`\n${triggerText(report)}\n${dir}`);
+      return 0;
     }
     default:
       console.error(usage);
