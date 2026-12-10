@@ -1,7 +1,13 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { asksQuestion } from "../harness/asked.js";
 import { allowlistedEnv, cleanPath, gitEnv } from "../harness/env.js";
+import { DatabaseSync } from "node:sqlite";
+import { buildOpencodeTemplate, opencodeIsolation, opencodeSecrets, removeOpencodeTokens } from "../harness/isolation.js";
 import { repoRoot, realBeerus } from "../harness/paths.js";
+import { homeAllowedFor } from "../harness/sandbox.js";
 import { redactDeep, redactText, secretEnvValues } from "../harness/redact.js";
 import { invalidReason, skillLoaded } from "../harness/runner.js";
 
@@ -156,5 +162,136 @@ describe("computer use guard", () => {
       { pid: 700, command: "/Applications/Codex Computer Use.app/SkyComputerUseClient" },
       { pid: 800, command: "node /x/cua_node/node_repl" },
     ]);
+  });
+});
+
+describe("opencode home", () => {
+  it("is a fresh home holding only the login and an empty mcp config", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bench-oc-"));
+    try {
+      const user = path.join(root, "user");
+      fs.mkdirSync(path.join(user, ".local", "share", "opencode"), { recursive: true });
+      fs.mkdirSync(path.join(user, ".config", "opencode"), { recursive: true });
+      fs.writeFileSync(path.join(user, ".local", "share", "opencode", "auth.json"), '{"k":"v"}');
+      fs.writeFileSync(path.join(user, ".local", "share", "opencode", "opencode.db"), "history");
+      const run = path.join(root, "run");
+      const iso = opencodeIsolation(run, user);
+      const home = path.join(run, "opencode-home");
+      expect(iso.env).toEqual({ HOME: home });
+      const files = (fs.readdirSync(home, { recursive: true, withFileTypes: true }) as fs.Dirent[]).filter((e) => e.isFile()).map((e) => path.relative(home, path.join(e.parentPath, e.name))).sort();
+      expect(files).toEqual([".config/opencode/opencode.json", ".local/share/opencode/auth.json"]);
+      expect(fs.statSync(path.join(home, ".local/share/opencode/auth.json")).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(fs.readFileSync(path.join(home, ".config/opencode/opencode.json"), "utf8")).mcp).toEqual({});
+      iso.cleanup();
+      expect(fs.existsSync(home)).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("needs no part of the real home", () => {
+    expect(homeAllowedFor("opencode", "/h", "linux").filter((p) => p.startsWith("/h/.local") || p.startsWith("/h/.config") || p.startsWith("/h/.cache"))).toEqual([]);
+  });
+});
+
+describe("opencode template", () => {
+  const setup = (tables: string[]) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bench-tpl-"));
+    const data = path.join(root, "user", ".local", "share", "opencode");
+    fs.mkdirSync(data, { recursive: true });
+    fs.writeFileSync(path.join(data, "auth.json"), '{"k":"v"}');
+    const db = new DatabaseSync(path.join(data, "opencode.db"));
+    for (const t of tables) db.exec(`CREATE TABLE ${t} (id integer primary key, token text)`);
+    db.exec("CREATE TABLE message (id integer primary key, body text)");
+    db.exec("CREATE TABLE migration (id text primary key, time_completed integer)");
+    db.exec("INSERT INTO migration VALUES ('m1', 1)");
+    for (const t of tables) db.exec(`INSERT INTO ${t} (token) VALUES ('fake-${t}')`);
+    db.exec("INSERT INTO message (body) VALUES ('history')");
+    db.close();
+    return { root, user: path.join(root, "user"), template: path.join(root, "template") };
+  };
+
+  it("copies the schema, the migration rows, only the account rows and the login, and each run gets its own copy", () => {
+    const { root, user, template } = setup(["account", "account_state", "control_account"]);
+    try {
+      const lines: string[] = [];
+      buildOpencodeTemplate(template, user, (l) => lines.push(l));
+      expect(lines).toEqual([]);
+      const dbFile = path.join(template, ".local/share/opencode/opencode.db");
+      expect(fs.statSync(dbFile).mode & 0o777).toBe(0o600);
+      const db = new DatabaseSync(dbFile, { readOnly: true });
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r: any) => r.name)).toEqual(["account", "account_state", "control_account", "message", "migration"]);
+      expect(db.prepare("SELECT count(*) AS n FROM message").get()).toEqual({ n: 0 });
+      expect(db.prepare("SELECT id FROM migration").all()).toEqual([{ id: "m1" }]);
+      expect(db.prepare("SELECT token FROM account").all()).toEqual([{ token: "fake-account" }]);
+      db.close();
+      const iso = opencodeIsolation(path.join(root, "run"), user, template);
+      const home = path.join(root, "run", "opencode-home", ".local/share/opencode");
+      expect(fs.readdirSync(home).sort()).toEqual(["auth.json", "opencode.db"]);
+      expect(fs.statSync(path.join(home, "opencode.db")).mode & 0o777).toBe(0o600);
+      iso.cleanup();
+      expect(fs.existsSync(path.join(root, "run", "opencode-home"))).toBe(false);
+      expect(fs.existsSync(dbFile)).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("goes on and says so, without values, when a table or the db is missing", () => {
+    const { root, user, template } = setup(["account"]);
+    try {
+      const lines: string[] = [];
+      buildOpencodeTemplate(template, user, (l) => lines.push(l));
+      expect(lines).toEqual(["opencode: opencode.db has no account_state, control_account tables; went on without them"]);
+      fs.rmSync(path.join(user, ".local/share/opencode/opencode.db"));
+      const again: string[] = [];
+      buildOpencodeTemplate(template, user, (l) => again.push(l));
+      expect(again).toEqual(["opencode: no opencode.db to copy the signed-in account from; free models that need the account may not answer"]);
+      expect(fs.existsSync(path.join(template, ".local/share/opencode/auth.json"))).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("opencode tokens", () => {
+  it("finds the login and account tokens, and nothing else, for redaction", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bench-sec-"));
+    try {
+      const data = path.join(root, "data");
+      fs.mkdirSync(data, { recursive: true });
+      fs.writeFileSync(path.join(data, "auth.json"), JSON.stringify({ google: { type: "api", key: "fake-google-key-0123456789" } }));
+      const db = new DatabaseSync(path.join(data, "opencode.db"));
+      db.exec("CREATE TABLE account (id integer primary key, email text, access_token text, refresh_token text)");
+      db.exec("INSERT INTO account (email, access_token, refresh_token) VALUES ('someone@example.com', 'fake-access-token-0123456789', 'fake-refresh-token-0123456789')");
+      db.close();
+      expect(opencodeSecrets(data).sort()).toEqual(["fake-access-token-0123456789", "fake-google-key-0123456789", "fake-refresh-token-0123456789"]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("removes a partial template when the build fails, and every token copy on request", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bench-fail-"));
+    try {
+      const data = path.join(root, "user", ".local", "share", "opencode");
+      fs.mkdirSync(data, { recursive: true });
+      fs.writeFileSync(path.join(data, "auth.json"), "{}");
+      fs.writeFileSync(path.join(data, "opencode.db"), "this is not a database, just text that is long enough to be rejected");
+      const template = path.join(root, "template");
+      expect(() => buildOpencodeTemplate(template, path.join(root, "user"), () => undefined)).toThrow();
+      expect(fs.existsSync(template)).toBe(false);
+
+      const tmp = path.join(root, "bench");
+      fs.mkdirSync(path.join(tmp, "opencode-template"), { recursive: true });
+      fs.mkdirSync(path.join(tmp, "runs", "b1", "001-a-t1", "opencode-home"), { recursive: true });
+      fs.mkdirSync(path.join(tmp, "runs", "b1", "001-a-t1", "zdotdir"), { recursive: true });
+      removeOpencodeTokens(tmp);
+      expect(fs.existsSync(path.join(tmp, "opencode-template"))).toBe(false);
+      expect(fs.existsSync(path.join(tmp, "runs", "b1", "001-a-t1", "opencode-home"))).toBe(false);
+      expect(fs.existsSync(path.join(tmp, "runs", "b1", "001-a-t1", "zdotdir"))).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

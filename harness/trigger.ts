@@ -43,7 +43,7 @@ async function once(agent: CliAgent, query: string, dir: string, skill: string):
   const isolation = isolate(agent.spec.cli, dir);
   try {
     const sandbox = sandboxPrefix({ home: os.homedir(), hidden: [repoRoot, benchTmp], visible: [workspace, bin, ...Object.values(isolation.env)], homeAllowed: homeAllowedFor(agent.spec.cli), blockedBinaries: [] });
-    const result = await agent.runTurn({ prompt: query, turn: 1, workspace, env: allowlistedEnv(bin, isolation.env), timeoutMs: runTimeoutMs, sandbox, stopWhen: decided });
+    const result = await agent.runTurn({ prompt: query, turn: 1, workspace, env: allowlistedEnv(bin, { PWD: workspace, ...isolation.env }), timeoutMs: runTimeoutMs, sandbox, stopWhen: decided });
     return skillLoaded(result.rows);
   } finally {
     isolation.cleanup();

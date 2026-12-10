@@ -76,6 +76,65 @@ export async function assertPortsFree(ports: Ports): Promise<void> {
   if (busy.length > 0) throw new Error(`ports ${busy.map((b) => b.port).join(", ")} are already in use; stop whatever holds them before running the benchmark`);
 }
 
+export function within(dir: string, p: string): boolean {
+  const rel = path.relative(dir, p);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+const serverWords = 3;
+
+export function isBeerusServer(command: string, binaryName = path.basename(realBeerus())): boolean {
+  const tokens = command.trim().split(/\s+/);
+  const name = path.basename(tokens[0] ?? "");
+  if (name !== "beerus" && name !== binaryName) return false;
+  const words = tokens.slice(1, 1 + serverWords);
+  return words.includes("up") || (words.includes("run") && tokens.includes("--participant"));
+}
+
+export async function beerusIn(dir: string): Promise<number[]> {
+  const table = await run("ps", ["-axo", "pid=,command="]);
+  const pids: number[] = [];
+  for (const line of table.stdout.split("\n")) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (m && Number(m[1]) !== process.pid && isBeerusServer(m[2] as string)) pids.push(Number(m[1]));
+  }
+  if (pids.length === 0) return [];
+  const res = await run("lsof", ["-a", "-p", pids.join(","), "-d", "cwd", "-Fpn"]);
+  const out: number[] = [];
+  let pid = 0;
+  for (const line of res.stdout.split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    else if (line.startsWith("n") && insideBench(line.slice(1)) && within(dir, line.slice(1))) out.push(pid);
+  }
+  return out;
+}
+
+function signalOne(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(pid, signal);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
+  }
+}
+
+const stopWaitMs = 45000;
+
+export async function stopProcesses(pids: number[], waitMs = stopWaitMs): Promise<void> {
+  const running = (pid: number) => alive(pid);
+  for (const pid of pids) signalOne(pid, "SIGINT");
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline && pids.some(running)) await sleep(300);
+  for (const pid of pids) if (running(pid)) signalOne(pid, "SIGKILL");
+  await waitFor("beerus processes to exit", 20000, async () => (pids.some(running) ? undefined : true), 200);
+}
+
+export async function stopLeftovers(log: (line: string) => void): Promise<void> {
+  const pids = await safePids(await beerusIn(benchTmp));
+  if (pids.length === 0) return;
+  log(`stopping ${pids.length} beerus ${pids.length === 1 ? "process" : "processes"} left in ${benchTmp} by an earlier batch: ${pids.join(", ")}`);
+  await stopProcesses(pids);
+}
+
 export class Stack {
   readonly beerus: Beerus;
   upPid: number | undefined;
@@ -184,25 +243,13 @@ export class Stack {
   }
 
   async workspaceUps(): Promise<number[]> {
-    const found = await run("pgrep", ["-f", "beerus up"]);
-    const out: number[] = [];
-    for (const pid of found.stdout.split("\n").filter(Boolean).map(Number)) {
-      if ((await cwdOf(pid)) === this.workspace) out.push(pid);
-    }
-    return out;
+    return beerusIn(this.workspace);
   }
 
   async stopUps(extraPids: number[] = [], includeOwn = true): Promise<void> {
     const own = includeOwn ? [this.upPid, ...(await this.workspaceUps())] : [];
     const wanted = [...new Set([...own, ...extraPids].filter((p): p is number => p !== undefined))];
-    const pids = await safePids(wanted);
-    for (const pid of pids) killGroup(pid, "SIGINT");
-    const deadline = Date.now() + 45000;
-    while (Date.now() < deadline && pids.some((p) => groupAlive(p))) await sleep(300);
-    for (const pid of pids) {
-      if (groupAlive(pid)) killGroup(pid, "SIGKILL");
-    }
-    await waitFor("beerus processes to exit", 20000, async () => (pids.some((p) => alive(p)) ? undefined : true), 200).catch(() => undefined);
+    await stopProcesses(await safePids(wanted));
     if (!includeOwn) return;
     await killRangeStragglers(this.range);
     this.upPid = undefined;

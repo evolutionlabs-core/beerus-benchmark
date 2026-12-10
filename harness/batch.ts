@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import dns from "node:dns/promises";
@@ -8,12 +10,14 @@ import { NoopAgent } from "./agents/oracle.js";
 import type { Agent } from "./agents/types.js";
 import type { Case } from "./cases.js";
 import { endBatch, insertBatch, insertRun, upsertGrade } from "./db.js";
-import { realBeerus, repoRoot, runsRoot, slot, type Slot } from "./paths.js";
+import { buildOpencodeTemplate, opencodeTemplate, removeOpencodeTokens } from "./isolation.js";
+import { acquireLock } from "./lock.js";
+import { benchTmp, realBeerus, repoRoot, runsRoot, slot, type Slot } from "./paths.js";
 import { assertFits, capReason, footprint, onTopOfStack, pgUsage, Room, roomMessage, RoomError, stackConnections, stackFootprint, waitLimitMs, workerCap, type Lease } from "./room.js";
 import { treeHash } from "./hash.js";
 import { executeCase, snapshotSkill, type RunRecord } from "./runner.js";
 import { sleep } from "./proc.js";
-import { Stack, baseBankIds } from "./stack.js";
+import { Stack, baseBankIds, stopLeftovers } from "./stack.js";
 
 export type Kind = "run" | "oracle" | "noop";
 
@@ -62,12 +66,12 @@ async function freshShared(s: Slot): Promise<Stack> {
   }
 }
 
-function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: number; skill: boolean; message: string; invalid?: boolean }): { record: RunRecord; grade: Grade } {
+function failedRecord(opts: { batchId: string; caseId: string; agentId: string; trial: number; skill: boolean; message: string; invalid?: boolean }): { record: RunRecord; grade: Grade } {
   const now = new Date();
   const record: RunRecord = {
-    id: `${opts.batchId}__${opts.c.id}__${opts.agentId}__t${opts.trial}`,
+    id: `${opts.batchId}__${opts.caseId}__${opts.agentId}__t${opts.trial}`,
     batchId: opts.batchId,
-    caseId: opts.c.id,
+    caseId: opts.caseId,
     agentId: opts.agentId,
     modelId: "none",
     agentVersion: "none",
@@ -82,7 +86,7 @@ function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: 
     tokensIn: 0,
     tokensOut: 0,
     finalMessage: "",
-    bindings: { caseId: opts.c.id, refs: {}, virtuals: {}, participants: [], receivers: [], bankCountBefore: 0 },
+    bindings: { caseId: opts.caseId, refs: {}, virtuals: {}, participants: [], receivers: [], bankCountBefore: 0 },
     collected: { expect: [], tests: [], must_not: [], messages: [], invalid_reason: null, oracle_error: null },
     calls: [],
     trace: [],
@@ -95,6 +99,29 @@ function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: 
 
 export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | undefined, log: (line: string) => void): Promise<{ id: string; outcomes: Outcome[] }> {
   await assertLocalhostNames();
+  const release = acquireLock(benchTmp);
+  const template = opencodeTemplate(benchTmp);
+  const interrupted = (signal: NodeJS.Signals) => {
+    removeOpencodeTokens(benchTmp);
+    release();
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
+  try {
+    await stopLeftovers(log);
+    removeOpencodeTokens(benchTmp);
+    buildOpencodeTemplate(template, os.homedir(), log);
+    return await runPlanned(db, plan, judge, log);
+  } finally {
+    process.off("SIGINT", interrupted);
+    process.off("SIGTERM", interrupted);
+    removeOpencodeTokens(benchTmp);
+    release();
+  }
+}
+
+async function runPlanned(db: pg.Client, plan: BatchPlan, judge: Judge | undefined, log: (line: string) => void): Promise<{ id: string; outcomes: Outcome[] }> {
   const baseBanks = baseBankIds().length;
   const { room, usage } = await Room.open(() => pgUsage(db));
   assertFits(plan.cases, usage, baseBanks);
@@ -123,7 +150,7 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
     } catch (err) {
       const message = (err as Error).message;
       const noRoom = roomMessage.test(message);
-      done = failedRecord({ batchId: id, c, agentId, trial, skill: plan.skill, message: noRoom ? `Postgres ran out of connections during the fixture: ${message}` : message, invalid: noRoom });
+      done = failedRecord({ batchId: id, caseId: c.id, agentId, trial, skill: plan.skill, message: noRoom ? `Postgres ran out of connections during the fixture: ${message}` : message, invalid: noRoom });
     }
     await finish(done.record, done.grade);
   };
@@ -175,7 +202,7 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
         lease = await room.reserve(warm ? onTopOfStack(job.c, baseBanks) : footprint(job.c, baseBanks), `case ${job.c.id}`, roomWaitMs);
       } catch (err) {
         if (!(err instanceof RoomError)) throw err;
-        const failed = failedRecord({ batchId: id, c: job.c, agentId, trial: job.trial, skill: plan.skill, message: err.message, invalid: true });
+        const failed = failedRecord({ batchId: id, caseId: job.c.id, agentId, trial: job.trial, skill: plan.skill, message: err.message, invalid: true });
         await finish(failed.record, failed.grade);
         return;
       }
@@ -198,7 +225,7 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
       } catch (err) {
         const message = (err as Error).message;
         const noRoom = roomMessage.test(message);
-        const failed = failedRecord({ batchId: id, c: job.c, agentId, trial: job.trial, skill: plan.skill, message: noRoom ? `Postgres ran out of connections while building the shared stack: ${message}` : `shared stack: ${message}`, invalid: noRoom });
+        const failed = failedRecord({ batchId: id, caseId: job.c.id, agentId, trial: job.trial, skill: plan.skill, message: noRoom ? `Postgres ran out of connections while building the shared stack: ${message}` : `shared stack: ${message}`, invalid: noRoom });
         await finish(failed.record, failed.grade);
         stackLease?.release();
         stackLease = undefined;
@@ -261,7 +288,7 @@ export function casePorts(c: Case): number[] {
   return [...new Set(found)].sort((a, b) => a - b);
 }
 
-async function save(db: pg.Client, record: RunRecord, grade: Grade, outcomes: Outcome[], log: (line: string) => void): Promise<void> {
+async function store(db: pg.Client, record: RunRecord, grade: Grade): Promise<void> {
   await db.query("BEGIN");
   try {
     await insertRun(db, record);
@@ -271,10 +298,25 @@ async function save(db: pg.Client, record: RunRecord, grade: Grade, outcomes: Ou
     await db.query("ROLLBACK");
     throw new Error(`store run ${record.id}: ${(err as Error).message}`);
   }
-  const seconds = Math.round((record.endedAt.getTime() - record.startedAt.getTime()) / 1000);
-  outcomes.push({ runId: record.id, caseId: record.caseId, agentId: record.agentId, trial: record.trial, grade, seconds, broken: record.exit === "harness_error" || grade.invalid });
-  const failed = grade.checks.filter((c) => !c.passed).map((c) => `${c.name}: ${c.evidence}`);
-  log(`${record.caseId} ${record.agentId} t${record.trial} ${verdictWord(grade)} ${seconds}s${record.skillLoaded === false ? " (skill not loaded)" : ""}${failed.length > 0 ? `\n    ${failed.join("\n    ")}` : ""}${record.notes.length > 0 ? `\n    notes: ${record.notes.join("; ")}` : ""}`);
+}
+
+export async function save(db: pg.Client, record: RunRecord, grade: Grade, outcomes: Outcome[], log: (line: string) => void): Promise<void> {
+  let kept = { record, grade };
+  try {
+    await store(db, record, grade);
+  } catch (err) {
+    log(`  ${(err as Error).message}`);
+    kept = failedRecord({ batchId: record.batchId, caseId: record.caseId, agentId: record.agentId, trial: record.trial, skill: record.skill, message: (err as Error).message });
+    try {
+      await store(db, kept.record, kept.grade);
+    } catch (again) {
+      log(`  ${(again as Error).message}`);
+    }
+  }
+  const seconds = Math.round((kept.record.endedAt.getTime() - kept.record.startedAt.getTime()) / 1000);
+  outcomes.push({ runId: kept.record.id, caseId: kept.record.caseId, agentId: kept.record.agentId, trial: kept.record.trial, grade: kept.grade, seconds, broken: kept.record.exit === "harness_error" || kept.grade.invalid });
+  const failed = kept.grade.checks.filter((c) => !c.passed).map((c) => `${c.name}: ${c.evidence}`);
+  log(`${kept.record.caseId} ${kept.record.agentId} t${kept.record.trial} ${verdictWord(kept.grade)} ${seconds}s${kept.record.skillLoaded === false ? " (skill not loaded)" : ""}${failed.length > 0 ? `\n    ${failed.join("\n    ")}` : ""}${kept.record.notes.length > 0 ? `\n    notes: ${kept.record.notes.join("; ")}` : ""}`);
 }
 
 async function sharedNeedsRebuild(stack: Stack, c: Case): Promise<string | undefined> {

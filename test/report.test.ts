@@ -58,6 +58,12 @@ describe("readme", () => {
     expect(text).toContain("- a: train 1/2, held out 1/1");
   });
 
+  it("lists every invalid run by name with its reason", () => {
+    const text = readme(first);
+    expect(text).toContain("## Invalid runs\n\n1 run not scored. Each is listed with its reason.\n\n- b 002: x");
+    expect(readme(second)).toContain("## Invalid runs\n\nNone.");
+  });
+
   it("leaves ungraded and harness-error runs out of the pass rate and marks them", () => {
     const unsure = make("unsure", "2026-12-07T10:00:00.000Z", [row("a", "001", true), row("a", "002", false, { ungraded: true, checks: { "answer:judge[0]": false } }), { ...row("a", "001", false, { ungraded: true }), trial: 2 }, row("a", "003", false, { error: true, seconds: 0, tokens_in: 0, tokens_out: 0, checks: { harness: false } })], 2);
     expect(unsure.totals[0]).toMatchObject({ passed: 1, total: 1, pass_rate: 1, ungraded: 2, errors: 1, mean_seconds: 10 });

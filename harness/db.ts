@@ -66,11 +66,19 @@ export async function endBatch(db: pg.Client, id: string): Promise<void> {
   await db.query("UPDATE batches SET ended_at = now() WHERE id = $1", [id]);
 }
 
-export async function insertRun(db: pg.Client, r: RunRecord): Promise<void> {
+export function noNul<T>(value: T): T {
+  if (typeof value === "string") return value.replaceAll("\u0000", "") as T;
+  if (Array.isArray(value)) return value.map((v) => noNul(v)) as T;
+  if (value !== null && typeof value === "object" && !(value instanceof Date)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [noNul(k), noNul(v)])) as T;
+  return value;
+}
+
+export async function insertRun(db: pg.Client, raw: RunRecord): Promise<void> {
+  const r = noNul(raw);
   await db.query(
     `INSERT INTO runs (id, batch_id, case_id, agent_id, model_id, agent_version, trial, skill, skill_loaded, agent_ms, started_at, ended_at, exit, turns_sent, tokens_in, tokens_out, final_message, bindings, collected)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
-    [r.id, r.batchId, r.caseId, r.agentId, r.modelId, r.agentVersion, r.trial, r.skill, r.skillLoaded, r.agentMs, r.startedAt, r.endedAt, r.exit, r.turnsSent, r.tokensIn, r.tokensOut, r.finalMessage, JSON.stringify(redactDeep(r.bindings, r.secrets)), JSON.stringify(r.collected)],
+    [r.id, r.batchId, r.caseId, r.agentId, r.modelId, r.agentVersion, r.trial, r.skill, r.skillLoaded, r.agentMs, r.startedAt, r.endedAt, r.exit, r.turnsSent, r.tokensIn, r.tokensOut, redactText(r.finalMessage, r.secrets), JSON.stringify(redactDeep(r.bindings, r.secrets)), JSON.stringify(redactDeep(r.collected, r.secrets))],
   );
   for (const c of r.calls) {
     await db.query("INSERT INTO calls (run_id, seq, turn, at, argv, exit_code, duration_ms, stdout, stderr) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [r.id, c.seq, c.turn, c.at, c.argv.map((a) => redactText(a, r.secrets)), c.exit_code, c.duration_ms, redactText(c.stdout, r.secrets), redactText(c.stderr, r.secrets)]);
@@ -85,7 +93,7 @@ export async function upsertGrade(db: pg.Client, runId: string, g: Grade): Promi
     `INSERT INTO grades (run_id, pass, score, invalid, invalid_reason, wrong_calls, checks, graded_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,now())
      ON CONFLICT (run_id) DO UPDATE SET pass = $2, score = $3, invalid = $4, invalid_reason = $5, wrong_calls = $6, checks = $7, graded_at = now()`,
-    [runId, g.pass, g.score, g.invalid, g.invalid_reason, g.wrong_calls, JSON.stringify(g.checks)],
+    [runId, g.pass, g.score, g.invalid, noNul(g.invalid_reason), g.wrong_calls, JSON.stringify(noNul(g.checks))],
   );
 }
 

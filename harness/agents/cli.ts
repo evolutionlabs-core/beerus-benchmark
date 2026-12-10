@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { jsonLines } from "./types.js";
 import { processTable, sightings } from "../guard.js";
 import { killGroup, run } from "../proc.js";
 import { parsers } from "./parsers.js";
@@ -13,6 +14,25 @@ function fill(template: string[], values: Record<string, string>): string[] {
 }
 
 const drainMs = 2000;
+export const crashWindowMs = 30000;
+
+export function stdoutError(stdout: string): string {
+  for (const e of jsonLines(stdout.split("\n"))) {
+    if (e.type !== "error") continue;
+    const message = e.error?.message ?? e.error?.type;
+    if (typeof message === "string") return `${typeof e.error?.type === "string" ? `${e.error.type}: ` : ""}${message}`;
+  }
+  return "";
+}
+
+export function crashLine(result: Pick<TurnResult, "stderr" | "exitCode">): string {
+  const first = result.stderr.split("\n").map((l) => l.trim()).find((l) => l !== "");
+  return first ?? `exit ${result.exitCode}`;
+}
+
+export function isCrash(result: Pick<TurnResult, "exitCode" | "timedOut" | "rows" | "finalMessage" | "error">, elapsedMs: number, calledBeerus = false): boolean {
+  return !calledBeerus && result.exitCode !== 0 && !result.timedOut && result.error === undefined && elapsedMs < crashWindowMs && result.rows.length === 0 && result.finalMessage === "";
+}
 const watchEveryMs = 1000;
 
 export class CliAgent implements Agent {
@@ -36,7 +56,16 @@ export class CliAgent implements Agent {
     return fill(this.spec.resume, { prompt: req.prompt, session: req.sessionId });
   }
 
-  runTurn(req: TurnRequest): Promise<TurnResult> {
+  async runTurn(req: TurnRequest): Promise<TurnResult> {
+    let result = await this.attempt(req);
+    if (isCrash(result, result.elapsedMs, req.calledBeerus?.() ?? false)) result = await this.attempt(req);
+    const { elapsedMs, ...turn } = result;
+    if (isCrash(turn, elapsedMs, req.calledBeerus?.() ?? false)) return { ...turn, crash: `agent crashed: ${crashLine(turn)}` };
+    return turn;
+  }
+
+  private attempt(req: TurnRequest): Promise<TurnResult & { elapsedMs: number }> {
+    const started = Date.now();
     const [file, ...args] = this.command(req);
     return new Promise((resolve) => {
       const child = spawn(req.sandbox[0] ?? (file as string), [...req.sandbox.slice(1), ...(req.sandbox.length > 0 ? [file as string] : []), ...args], { cwd: req.workspace, env: req.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
@@ -74,7 +103,7 @@ export class CliAgent implements Agent {
         clearInterval(watcher);
         if (timedOut && child.pid) killGroup(child.pid, "SIGKILL");
         const parsed = parsers[this.spec.cli](stdout.split("\n"));
-        void watch().then(() => resolve({ ...parsed, modelId: parsed.modelId ?? this.spec.model, timedOut, exitCode, stderr: stderr.slice(-2000), error, computerUse: [...seen.entries()].map(([pid, cmd]) => `${pid} ${cmd}`), pgid: child.pid }));
+        void watch().then(() => resolve({ elapsedMs: Date.now() - started, ...parsed, modelId: parsed.modelId ?? this.spec.model, timedOut, exitCode, stderr: (stderr.trim() === "" ? stdoutError(stdout) : stderr).slice(-2000), error, computerUse: [...seen.entries()].map(([pid, cmd]) => `${pid} ${cmd}`), pgid: child.pid }));
       };
       child.on("error", (err) => finish(127, err.message));
       child.on("exit", (code) => setTimeout(() => finish(code ?? 1), drainMs));

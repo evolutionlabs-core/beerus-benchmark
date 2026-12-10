@@ -14,7 +14,7 @@ import { allowlistedEnv } from "./env.js";
 import { computerUseReason } from "./guard.js";
 import { isolate } from "./isolation.js";
 import { CliAgent } from "./agents/cli.js";
-import { secretEnvValues } from "./redact.js";
+import { redactText, secretEnvValues } from "./redact.js";
 import { installWrapper as writeWrapper } from "./wrapper.js";
 import { OracleAgent } from "./agents/oracle.js";
 import type { Agent, TraceRow } from "./agents/types.js";
@@ -179,7 +179,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
   fs.mkdirSync(dotfiles, { recursive: true });
   const cliName = typeof opts.agent === "string" ? "oracle" : opts.agent instanceof CliAgent ? opts.agent.spec.cli : "other";
   const isolation = isolate(cliName, runDir);
-  const env = allowlistedEnv(bin, { ZDOTDIR: dotfiles, BASH_ENV: "", ENV: "", ...isolation.env });
+  const env = allowlistedEnv(bin, { ZDOTDIR: dotfiles, BASH_ENV: "", ENV: "", PWD: workspace, ...isolation.env });
   const sandbox = sandboxPrefix({
     home: os.homedir(),
     hidden: [repoRoot, benchTmp],
@@ -228,6 +228,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
     let modelId = agent.modelId;
     let exit = "ok";
     let oracleError: string | null = null;
+    let crash: string | null = null;
     let turnsSent = 0;
     let agentMs = 0;
 
@@ -238,7 +239,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
         continue;
       }
       const turnStart = Date.now();
-      const result = await agent.runTurn({ prompt: substitute(turn.say, refs), turn: i + 1, sessionId, workspace, env, timeoutMs: seconds(c.input.timeout) * 1000, runStartedAt: startedAt.getTime(), sandbox });
+      const result = await agent.runTurn({ prompt: substitute(turn.say, refs), turn: i + 1, sessionId, workspace, env, timeoutMs: seconds(c.input.timeout) * 1000, runStartedAt: startedAt.getTime(), sandbox, calledBeerus: () => readCalls(callsFile, calls.length, i + 1).length > 0 });
       agentMs += Date.now() - turnStart;
       if (result.pgid !== undefined) agentGroups.push(result.pgid);
       turnsSent++;
@@ -253,6 +254,12 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
         rows.push(r);
       }
       calls.push(...readCalls(callsFile, calls.length, i + 1));
+      if (result.crash !== undefined) {
+        crash = redactText(result.crash, isolation.secrets);
+        exit = "crash";
+        notes.push(`turn ${i + 1}: ${crash}`);
+        break;
+      }
       if (result.error !== undefined) {
         exit = opts.agent === "oracle" ? "oracle_error" : "error";
         if (opts.agent === "oracle") oracleError = result.error;
@@ -263,10 +270,10 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
         exit = "timeout";
         break;
       }
-      if (result.exitCode !== 0) notes.push(`turn ${i + 1}: agent exited ${result.exitCode}: ${result.stderr.trim().slice(-200)}`);
+      if (result.exitCode !== 0) notes.push(redactText(`turn ${i + 1}: agent exited ${result.exitCode}: ${result.stderr.trim().slice(-200)}`, isolation.secrets));
     }
 
-    let invalid = invalidReason(rows, calls.length, sandbox.length > 0);
+    let invalid = crash ?? invalidReason(rows, calls.length, sandbox.length > 0);
     const escape = escapeAttempt(rows);
     if (escape !== null && sandbox.length > 0) notes.push(`${escape}; the sandbox blocked it`);
     if (computerUse.length > 0) {
@@ -320,7 +327,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       calls,
       trace,
       notes,
-      secrets: [...secretsOf, ...collectPartnerSecrets(stack.stateDir)],
+      secrets: [...secretsOf, ...isolation.secrets, ...collectPartnerSecrets(stack.stateDir)],
     };
     return { record, grade };
   } finally {
