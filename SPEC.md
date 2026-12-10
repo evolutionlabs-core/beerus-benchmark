@@ -188,6 +188,8 @@ Agents run inside an OS sandbox: `bwrap` (bubblewrap) on Linux, `sandbox-exec` o
 
 The parent session's `CLAUDE_*` variables are not passed on; only API keys, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR` and proxy settings are.
 
+The sandbox hides `~/.gitconfig`, so every agent gets `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and a fixed author and committer (`Beerus Benchmark <benchmark@beerus.localhost>`). The harness's own `git` calls in a workspace use the same values.
+
 If the trace shows the repo path or the real binary, the sandbox blocked it, so the run gets a note instead of being flagged. With `AGENTBENCH_SANDBOX=off` the run is flagged invalid, as before.
 
 ## Agents (`agents.yml`)

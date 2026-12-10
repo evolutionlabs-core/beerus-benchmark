@@ -81,8 +81,7 @@ export const env_key: Check = {
 
 export const gitignored: Check = {
   async collect(ctx, args) {
-    const env = allowlistedEnv(undefined, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
-    const res = await run("git", ["-c", "core.excludesFile=", "check-ignore", "-q", args.path], { cwd: ctx.workspace, env });
+    const res = await run("git", ["-c", "core.excludesFile=", "check-ignore", "-q", args.path], { cwd: ctx.workspace, env: allowlistedEnv(undefined) });
     return { code: res.code };
   },
   judge(data, args) {

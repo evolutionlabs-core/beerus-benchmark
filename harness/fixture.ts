@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Beerus } from "./beerus.js";
+import { gitEnv } from "./env.js";
 import { request } from "./http.js";
 import { nairaToMinor } from "./money.js";
 import { run } from "./proc.js";
@@ -85,7 +86,7 @@ export async function buildFixture(fixture: Fixture, ctx: FixtureCtx, runningSta
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, f.content);
   }
-  if (fixture.git_init) await run("git", ["init", "-q"], { cwd: ctx.workspace });
+  if (fixture.git_init) await run("git", ["init", "-q"], { cwd: ctx.workspace, env: { ...process.env, ...gitEnv } });
 
   if (!runningStack) return { bindings, receivers, cleanup: async () => {} };
 
