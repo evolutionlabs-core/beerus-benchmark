@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CliAgent, crashLine, isCrash } from "../harness/agents/cli.js";
+import { CliAgent, crashLine, isCrash, stdoutError } from "../harness/agents/cli.js";
 import type { TurnRequest } from "../harness/agents/types.js";
 
 const quiet = { exitCode: 1, timedOut: false, rows: [], finalMessage: "", error: undefined };
@@ -18,6 +18,11 @@ describe("an agent that crashed at start", () => {
     { name: "could not start", result: { ...quiet, error: "spawn failed" }, ms: 5, want: false },
   ])("$name", ({ result, ms, want }) => {
     expect(isCrash(result, ms)).toBe(want);
+  });
+
+  it("reads the error an agent printed on stdout", () => {
+    expect(stdoutError('noise\n{"type":"error","error":{"type":"provider.no-route","message":"Model unavailable: m"}}\n')).toBe("provider.no-route: Model unavailable: m");
+    expect(stdoutError('{"type":"text"}')).toBe("");
   });
 
   it("names the first line of the error", () => {
