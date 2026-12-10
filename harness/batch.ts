@@ -13,7 +13,7 @@ import { assertFits, capReason, footprint, onTopOfStack, pgUsage, Room, roomMess
 import { treeHash } from "./hash.js";
 import { executeCase, snapshotSkill, type RunRecord } from "./runner.js";
 import { sleep } from "./proc.js";
-import { Stack, baseBankIds } from "./stack.js";
+import { Stack, baseBankIds, stopLeftovers } from "./stack.js";
 
 export type Kind = "run" | "oracle" | "noop";
 
@@ -95,6 +95,7 @@ function failedRecord(opts: { batchId: string; caseId: string; agentId: string; 
 
 export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | undefined, log: (line: string) => void): Promise<{ id: string; outcomes: Outcome[] }> {
   await assertLocalhostNames();
+  await stopLeftovers(log);
   const baseBanks = baseBankIds().length;
   const { room, usage } = await Room.open(() => pgUsage(db));
   assertFits(plan.cases, usage, baseBanks);
