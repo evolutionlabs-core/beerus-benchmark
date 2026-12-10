@@ -304,6 +304,7 @@ The cases use these on top of the tables above.
 | `transfers[].to_virtual: REF` | Send to the business's virtual account with that `customer_ref` |
 | `businesses[].virtual_account: {customer_ref, name}` | Create the virtual account through the API |
 | `receiver: {port, start_after_fixture: true}` | Start the receiver only after the fixture has run, so earlier webhooks fail |
+| `receiver: {…, no_retry_for: 300s}` | With `start_after_fixture`, also wait until Beerus has recorded each fixture business's failed delivery and will not retry it for this long, then start the receiver. Beerus retries after 0, 5 s, 30 s and 2 min, then every 10 minutes or more, so this takes about 3 minutes and leaves the webhook `pending` with `connection refused` when the agent starts |
 | `leftover_database: SUFFIX` | `createdb` a database named with this setup's prefix plus `_SUFFIX` |
 | `stack: stopped` | Build the fixture, then stop `beerus up` |
 | `@REF.name` | The name with the case ID appended, as it was created |

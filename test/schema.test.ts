@@ -43,6 +43,8 @@ describe("fixture.yml and gold.yml", () => {
   it.each([
     { name: "transfer needs one target", value: { transfers: [{ from: "a", amount: 1 }] }, message: "give exactly one of to or to_virtual" },
     { name: "bad stack", value: { stack: "up" }, message: "Invalid option" },
+    { name: "no_retry_for without a late receiver", value: { receiver: { port: 4000, no_retry_for: "300s" } }, message: "no_retry_for needs start_after_fixture" },
+    { name: "no_retry_for with a bad duration", value: { receiver: { port: 4000, start_after_fixture: true, no_retry_for: "5" } }, message: "use a duration such as 300s or 5m" },
   ])("fixture rejects $name", ({ value, message }) => {
     const r = fixtureSchema.safeParse(value);
     expect(r.success ? "" : r.error.issues.map((i) => i.message).join("|")).toContain(message);

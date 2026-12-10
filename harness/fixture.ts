@@ -2,12 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { Beerus } from "./beerus.js";
 import { gitEnv } from "./env.js";
+import { waitForMissed } from "./hooks.js";
 import { request } from "./http.js";
 import { nairaToMinor } from "./money.js";
 import { run } from "./proc.js";
 import type { Refs } from "./refs.js";
 import { Receiver } from "./receiver.js";
-import type { Fixture } from "./schema.js";
+import { seconds, type Fixture } from "./schema.js";
 
 export type Participant = { bank_id: string; name: string; nip_code: string; status: string };
 
@@ -53,6 +54,14 @@ function bankOf(refs: Refs, ref: string): string {
 async function createCustomer(beerus: Beerus, bank: string, name: string, phone: string, dob: string): Promise<{ id: string; bvn: string }> {
   const c = await beerus.json<{ id: string; bvn: string }>(["customer", "create", "--bank", bank, "--name", name, "--phone", phone, "--dob", dob]);
   return { id: str(c.id, "customer id"), bvn: c.bvn };
+}
+
+function businessesByBank(refs: Refs): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const r of Object.values(refs)) {
+    if (r.kind === "business") out.set(String(r.bank), [...(out.get(String(r.bank)) ?? []), String(r.value)]);
+  }
+  return out;
 }
 
 async function pool<T>(items: T[], workers: number, work: (item: T) => Promise<void>): Promise<void> {
@@ -166,7 +175,10 @@ export async function buildFixture(fixture: Fixture, ctx: FixtureCtx, runningSta
 
   for (const f of fixture.faults) await beerus.ok(["fault", f.kind, "--bank", f.bank, ...f.args]);
 
-  if (fixture.receiver?.start_after_fixture) await startReceiver();
+  if (fixture.receiver?.start_after_fixture) {
+    if (fixture.receiver.no_retry_for !== undefined) await waitForMissed(beerus, businessesByBank(refs), seconds(fixture.receiver.no_retry_for) * 1000);
+    await startReceiver();
+  }
 
   if (fixture.leftover_database) {
     const name = await leftoverName(ctx.stateDir, fixture.leftover_database);

@@ -26,3 +26,4 @@ transfers:
 receiver:
   port: 4000
   start_after_fixture: true
+  no_retry_for: 300s
