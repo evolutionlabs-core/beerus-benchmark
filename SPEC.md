@@ -89,7 +89,8 @@ receiver:   {port: 4000}   # harness webhook receiver, recording to collections
 bulk:       [{bank: bank-a, customers: 120}]
 ```
 
-- Names are unique per case (the case ID is appended to `name`), so cases on the shared stack never collide.
+- Names are unique per case (the case ID is appended to `name`), so different cases on the shared stack never collide.
+- The same case can run again on a stack (another agent or trial). Before the fixture, the harness records the ID of every customer and business at every active bank (`bindings.before`). Checks that find a customer or business by name (`balance` and `statement_has` with `customer`, `business`) skip those IDs, so a run is graded only on what it made itself, whatever ran before. Checks that take an account number, a business ID or a `@ref` need no such step.
 - The harness binds every `ref` to the real value it gets back from `--json` output: customer ID, account number, business ID, key, NIP code. `bindings.json` holds them.
 - `env: true` writes `BEERUS_BUSINESS_KEY`, `BEERUS_BUSINESS_API_URL` and `BEERUS_WEBHOOK_PUBLIC_KEY` to `.env` in the workspace.
 

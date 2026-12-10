@@ -11,6 +11,8 @@ import type { Fixture } from "./schema.js";
 
 export type Participant = { bank_id: string; name: string; nip_code: string; status: string };
 
+export type Before = { customers: Record<string, string[]>; businesses: Record<string, string[]> };
+
 export type Bindings = {
   caseId: string;
   refs: Refs;
@@ -18,6 +20,7 @@ export type Bindings = {
   participants: Participant[];
   receivers: number[];
   bankCountBefore: number;
+  before?: Before;
   leftoverDatabase?: string;
   agentStartedAt?: string;
 };
@@ -89,6 +92,8 @@ export async function buildFixture(fixture: Fixture, ctx: FixtureCtx, runningSta
   if (fixture.git_init) await run("git", ["init", "-q"], { cwd: ctx.workspace, env: { ...process.env, ...gitEnv } });
 
   if (!runningStack) return { bindings, receivers, cleanup: async () => {} };
+
+  bindings.before = await snapshotBefore(beerus);
 
   if (fixture.receiver && !fixture.receiver.start_after_fixture) await startReceiver();
 
@@ -183,6 +188,16 @@ export async function buildFixture(fixture: Fixture, ctx: FixtureCtx, runningSta
       for (const c of cleanups) await c();
     },
   };
+}
+
+export async function snapshotBefore(beerus: Beerus): Promise<Before> {
+  const before: Before = { customers: {}, businesses: {} };
+  const banks = await beerus.jsonPlain<Listed<{ id: string; phase: string }>>(["bank", "list"]);
+  for (const b of banks.data.filter((row) => row.phase === "active")) {
+    before.customers[b.id] = (await beerus.listAll<{ id: string }>(["customers", "--bank", b.id])).map((c) => c.id);
+    before.businesses[b.id] = (await beerus.listAll<{ id: string }>(["business", "list", "--bank", b.id])).map((r) => r.id);
+  }
+  return before;
 }
 
 async function recordBalances(beerus: Beerus, refs: Refs): Promise<void> {

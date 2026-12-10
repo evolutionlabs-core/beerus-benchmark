@@ -7,7 +7,7 @@ import { request } from "../../harness/http.js";
 import { minorToNaira, nairaToMinor } from "../../harness/money.js";
 import { readReceived } from "../../harness/receiver.js";
 import { run, sleep } from "../../harness/proc.js";
-import { bankRows, businessApiOf } from "./lookup.js";
+import { bankRows, businessApiOf, madeThisRun } from "./lookup.js";
 import { fail, verdict, type Check, type CollectCtx } from "./types.js";
 import { databaseUrlFor } from "../../harness/paths.js";
 
@@ -35,7 +35,7 @@ type BizRow = { id: string; name: string };
 export const business: Check = {
   async collect(ctx, args) {
     const rows = await ctx.beerus.listAll<BizRow>(["business", "list", "--bank", args.bank]);
-    return { matches: rows.filter((r) => r.name === args.name).map((r) => r.id) };
+    return { matches: rows.filter((r) => r.name === args.name && madeThisRun(ctx.bindings.before, "businesses", args.bank, r.id)).map((r) => r.id) };
   },
   judge(data, args) {
     const ids = data.matches as string[];
