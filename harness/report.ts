@@ -54,6 +54,11 @@ export function readme(r: Results): string {
   lines.push("", "## Failures", "");
   if (failed.length === 0) lines.push("None.");
   for (const f of failed) lines.push(`- ${f.agent} ${f.case}${r.trials > 1 ? ` t${f.trial}` : ""}${f.error ? " (harness error)" : f.ungraded ? " (ungraded)" : ""}${f.skill_loaded === false ? " (skill not loaded)" : ""}: ${failures(f)}`);
+  const invalid = r.results.filter((x) => x.invalid);
+  lines.push("", "## Invalid runs", "");
+  if (invalid.length === 0) lines.push("None.");
+  else lines.push(`${invalid.length} run${invalid.length === 1 ? "" : "s"} not scored. Each is listed with its reason.`, "");
+  for (const f of invalid) lines.push(`- ${f.agent} ${f.case}${r.trials > 1 ? ` t${f.trial}` : ""}: ${f.invalid_reason ?? "no reason recorded"}`);
   lines.push("");
   return lines.join("\n");
 }

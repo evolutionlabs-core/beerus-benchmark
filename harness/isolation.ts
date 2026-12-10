@@ -4,7 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { benchTmp } from "./paths.js";
 
-export type Isolation = { env: Record<string, string>; cleanup: () => void };
+export type Isolation = { env: Record<string, string>; secrets: string[]; cleanup: () => void };
 
 export const codexFeaturesOff = ["apps", "browser_use", "browser_use_external", "browser_use_full_cdp_access", "computer_use", "in_app_browser", "plugins", "remote_plugin", "hooks", "memories"];
 
@@ -21,7 +21,7 @@ export function codexIsolation(dir: string, userHome = os.homedir(), source = pr
     fs.copyFileSync(auth, path.join(home, "auth.json"));
     fs.chmodSync(path.join(home, "auth.json"), 0o600);
   }
-  return { env: { CODEX_HOME: home }, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
+  return { env: { CODEX_HOME: home }, secrets: [], cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
 }
 
 const copiedTables = ["__drizzle_migrations", "migration", "kv"];
@@ -35,6 +35,52 @@ function opencodeData(home: string): string {
 
 export function buildOpencodeTemplate(template: string, userHome: string, log: (line: string) => void): void {
   fs.rmSync(template, { recursive: true, force: true });
+  try {
+    writeOpencodeTemplate(template, userHome, log);
+  } catch (err) {
+    fs.rmSync(template, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+const tokenColumns = ["access_token", "refresh_token"];
+const minSecretLength = 16;
+
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return value.length >= minSecretLength ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (value !== null && typeof value === "object") return Object.values(value).flatMap(stringsIn);
+  return [];
+}
+
+export function opencodeSecrets(data: string): string[] {
+  const out = new Set<string>();
+  const auth = path.join(data, "auth.json");
+  if (fs.existsSync(auth)) {
+    try {
+      for (const s of stringsIn(JSON.parse(fs.readFileSync(auth, "utf8")))) out.add(s);
+    } catch {
+      out.add(fs.readFileSync(auth, "utf8").trim());
+    }
+  }
+  const dbFile = path.join(data, "opencode.db");
+  if (fs.existsSync(dbFile)) {
+    const db = new DatabaseSync(dbFile, { readOnly: true });
+    try {
+      for (const table of ["account", "control_account"]) {
+        const have = (db.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]).map((c) => c.name);
+        for (const col of tokenColumns.filter((c) => have.includes(c))) {
+          for (const row of db.prepare(`SELECT "${col}" AS v FROM "${table}"`).all() as { v: unknown }[]) for (const s of stringsIn(row.v)) out.add(s);
+        }
+      }
+    } finally {
+      db.close();
+    }
+  }
+  return [...out];
+}
+
+function writeOpencodeTemplate(template: string, userHome: string, log: (line: string) => void): void {
   const data = opencodeData(template);
   fs.mkdirSync(data, { recursive: true, mode: 0o700 });
   const real = opencodeData(userHome);
@@ -77,6 +123,7 @@ export function opencodeIsolation(dir: string, userHome = os.homedir(), template
   fs.mkdirSync(config, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(config, "opencode.json"), JSON.stringify({ $schema: "https://opencode.ai/config.json", mcp: {} }) + "\n");
   const cleanup = () => fs.rmSync(home, { recursive: true, force: true });
+  let secrets: string[];
   try {
     if (template !== undefined && fs.existsSync(opencodeData(template))) {
       for (const name of fs.readdirSync(opencodeData(template))) {
@@ -90,15 +137,27 @@ export function opencodeIsolation(dir: string, userHome = os.homedir(), template
         fs.chmodSync(path.join(data, "auth.json"), 0o600);
       }
     }
+    secrets = opencodeSecrets(data);
   } catch (err) {
     cleanup();
     throw err;
   }
-  return { env: { HOME: home }, cleanup };
+  return { env: { HOME: home }, secrets, cleanup };
 }
 
 export function isolate(cli: string, dir: string): Isolation {
   if (cli === "codex") return codexIsolation(dir);
   if (cli === "opencode") return opencodeIsolation(dir, os.homedir(), opencodeTemplate(benchTmp));
-  return { env: {}, cleanup: () => undefined };
+  return { env: {}, secrets: [], cleanup: () => undefined };
+}
+
+export function removeOpencodeTokens(benchTmp: string): void {
+  fs.rmSync(opencodeTemplate(benchTmp), { recursive: true, force: true });
+  const runs = path.join(benchTmp, "runs");
+  if (!fs.existsSync(runs)) return;
+  for (const batch of fs.readdirSync(runs)) {
+    const dir = path.join(runs, batch);
+    if (!fs.statSync(dir).isDirectory()) continue;
+    for (const run of fs.readdirSync(dir)) fs.rmSync(path.join(dir, run, "opencode-home"), { recursive: true, force: true });
+  }
 }

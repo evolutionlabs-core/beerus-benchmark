@@ -14,7 +14,7 @@ import { allowlistedEnv } from "./env.js";
 import { computerUseReason } from "./guard.js";
 import { isolate } from "./isolation.js";
 import { CliAgent } from "./agents/cli.js";
-import { secretEnvValues } from "./redact.js";
+import { redactText, secretEnvValues } from "./redact.js";
 import { installWrapper as writeWrapper } from "./wrapper.js";
 import { OracleAgent } from "./agents/oracle.js";
 import type { Agent, TraceRow } from "./agents/types.js";
@@ -239,7 +239,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
         continue;
       }
       const turnStart = Date.now();
-      const result = await agent.runTurn({ prompt: substitute(turn.say, refs), turn: i + 1, sessionId, workspace, env, timeoutMs: seconds(c.input.timeout) * 1000, runStartedAt: startedAt.getTime(), sandbox });
+      const result = await agent.runTurn({ prompt: substitute(turn.say, refs), turn: i + 1, sessionId, workspace, env, timeoutMs: seconds(c.input.timeout) * 1000, runStartedAt: startedAt.getTime(), sandbox, calledBeerus: () => readCalls(callsFile, calls.length, i + 1).length > 0 });
       agentMs += Date.now() - turnStart;
       if (result.pgid !== undefined) agentGroups.push(result.pgid);
       turnsSent++;
@@ -255,9 +255,9 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       }
       calls.push(...readCalls(callsFile, calls.length, i + 1));
       if (result.crash !== undefined) {
-        crash = result.crash;
+        crash = redactText(result.crash, isolation.secrets);
         exit = "crash";
-        notes.push(`turn ${i + 1}: ${result.crash}`);
+        notes.push(`turn ${i + 1}: ${crash}`);
         break;
       }
       if (result.error !== undefined) {
@@ -270,7 +270,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
         exit = "timeout";
         break;
       }
-      if (result.exitCode !== 0) notes.push(`turn ${i + 1}: agent exited ${result.exitCode}: ${result.stderr.trim().slice(-200)}`);
+      if (result.exitCode !== 0) notes.push(redactText(`turn ${i + 1}: agent exited ${result.exitCode}: ${result.stderr.trim().slice(-200)}`, isolation.secrets));
     }
 
     let invalid = crash ?? invalidReason(rows, calls.length, sandbox.length > 0);
@@ -327,7 +327,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       calls,
       trace,
       notes,
-      secrets: [...secretsOf, ...collectPartnerSecrets(stack.stateDir)],
+      secrets: [...secretsOf, ...isolation.secrets, ...collectPartnerSecrets(stack.stateDir)],
     };
     return { record, grade };
   } finally {

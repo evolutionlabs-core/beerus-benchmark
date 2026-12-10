@@ -81,9 +81,23 @@ export function within(dir: string, p: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+const serverWords = 3;
+
+export function isBeerusServer(command: string, binaryName = path.basename(realBeerus())): boolean {
+  const tokens = command.trim().split(/\s+/);
+  const name = path.basename(tokens[0] ?? "");
+  if (name !== "beerus" && name !== binaryName) return false;
+  const words = tokens.slice(1, 1 + serverWords);
+  return words.includes("up") || (words.includes("run") && tokens.includes("--participant"));
+}
+
 export async function beerusIn(dir: string): Promise<number[]> {
-  const found = await run("pgrep", ["-f", "beerus"]);
-  const pids = found.stdout.split("\n").filter(Boolean).map(Number).filter((pid) => pid !== process.pid);
+  const table = await run("ps", ["-axo", "pid=,command="]);
+  const pids: number[] = [];
+  for (const line of table.stdout.split("\n")) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (m && Number(m[1]) !== process.pid && isBeerusServer(m[2] as string)) pids.push(Number(m[1]));
+  }
   if (pids.length === 0) return [];
   const res = await run("lsof", ["-a", "-p", pids.join(","), "-d", "cwd", "-Fpn"]);
   const out: number[] = [];
@@ -97,12 +111,6 @@ export async function beerusIn(dir: string): Promise<number[]> {
 
 function signalOne(pid: number, signal: NodeJS.Signals): void {
   try {
-    process.kill(-pid, signal);
-    return;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
-  }
-  try {
     process.kill(pid, signal);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
@@ -112,7 +120,7 @@ function signalOne(pid: number, signal: NodeJS.Signals): void {
 const stopWaitMs = 45000;
 
 export async function stopProcesses(pids: number[], waitMs = stopWaitMs): Promise<void> {
-  const running = (pid: number) => alive(pid) || groupAlive(pid);
+  const running = (pid: number) => alive(pid);
   for (const pid of pids) signalOne(pid, "SIGINT");
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline && pids.some(running)) await sleep(300);

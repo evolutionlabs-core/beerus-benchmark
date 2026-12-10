@@ -57,12 +57,16 @@ function workerCount(value: string | undefined): number {
 
 function summarise(kind: Kind, outcomes: Outcome[]): number {
   const broken = outcomes.filter((o) => o.broken);
+  const invalid = broken.filter((o) => o.grade.invalid);
+  const errors = broken.filter((o) => !o.grade.invalid);
   const sound = outcomes.filter((o) => !o.broken);
   const wrong = sound.filter((o) => (kind === "noop" ? o.grade.pass : !o.grade.pass));
   const word = kind === "noop" ? "passed but must fail" : "failed";
-  console.log(`\n${outcomes.length} run(s), ${wrong.length} ${kind === "run" ? "failed" : word}${broken.length > 0 ? `, ${broken.length} invalid or broken` : ""}`);
+  const extra = [invalid.length > 0 ? `${invalid.length} invalid` : "", errors.length > 0 ? `${errors.length} harness ${errors.length === 1 ? "error" : "errors"}` : ""].filter(Boolean);
+  console.log(`\n${outcomes.length} run(s), ${wrong.length} ${kind === "run" ? "failed" : word}${extra.length > 0 ? `, ${extra.join(", ")}` : ""}`);
   for (const o of wrong) console.log(`  ${o.caseId} ${o.agentId} t${o.trial}`);
-  for (const o of broken) console.log(`  ${o.caseId} ${o.agentId} t${o.trial} is ${o.grade.invalid ? "invalid" : "a harness error"}`);
+  for (const o of invalid) console.log(`  ${o.caseId} ${o.agentId} t${o.trial} is invalid: ${o.grade.invalid_reason ?? "no reason recorded"}`);
+  for (const o of errors) console.log(`  ${o.caseId} ${o.agentId} t${o.trial} is a harness error: ${o.grade.checks.find((c) => !c.passed)?.evidence ?? "no detail recorded"}`);
   if (kind === "run") return 0;
   return wrong.length === 0 && broken.length === 0 ? 0 : 1;
 }

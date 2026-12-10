@@ -12,7 +12,7 @@ describe("text for Postgres", () => {
   });
 });
 
-const record = { id: "b__022__claude-haiku__t1", batchId: "b", caseId: "022", agentId: "claude-haiku", trial: 1, skill: false, startedAt: new Date(0), endedAt: new Date(2000), exit: "ok", notes: [], skillLoaded: null, calls: [], trace: [], secrets: [], bindings: {}, collected: {} } as unknown as RunRecord;
+const record = { id: "b__022__claude-haiku__t1", batchId: "b", caseId: "022", agentId: "claude-haiku", trial: 1, skill: false, startedAt: new Date(0), endedAt: new Date(2000), exit: "ok", finalMessage: "", notes: [], skillLoaded: null, calls: [], trace: [], secrets: [], bindings: {}, collected: {} } as unknown as RunRecord;
 const grade: Grade = { pass: true, score: 1, invalid: false, invalid_reason: null, ungraded: false, wrong_calls: 0, checks: [] };
 
 function fakeDb(failures: number) {

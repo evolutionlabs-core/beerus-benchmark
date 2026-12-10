@@ -173,7 +173,9 @@ These run after the agent exits, in the workspace, with the agent's files. The a
 - **Before each shared case:** check that Beerus answers and every bank is active, waiting up to 90 seconds. If not, rebuild the shared stack before the case runs, so one case's broken state never fails the next.
 - **A case never runs twice on one stack.** If the worker has already run the same case on its shared stack (another agent or trial), the stack is rebuilt first, so the agent never sees a second `Paylite 018` or `Musa Bello`. A rebuild takes about 3 seconds. The graders do not rely on it: they skip entities made before the run (see `fixture.yml`).
 - **Fresh cases** each run in a new workspace of their own (`wi/fresh-NNN`) on the worker's last 50 ports. The harness kills each fresh stack's process group afterwards, then runs `reset`.
-- **Leftovers:** before cleaning a stack, and at the start of a batch, the harness stops every `beerus` process whose working folder is inside the benchmark temp folder (SIGINT, a wait, then SIGKILL), whether or not it leads its own process group, and says so at batch start. It never touches a process outside that folder.
+- **One batch at a time:** a batch takes `batch.lock` in the benchmark temp folder and a second batch refuses to start while the holder's process is alive. On Ctrl-C or SIGTERM the batch removes the OpenCode template and every run's OpenCode home, releases the lock and exits.
+- **Invalid runs:** every invalid run, including crashed agents, is listed by name with its reason in the batch summary and in the results `README.md` under Invalid runs, and counted separately from harness errors.
+- **Leftovers:** before cleaning a stack, and at the start of a batch, the harness stops every `beerus up` and `beerus run --participant` process (never an agent CLI or other command that only mentions beerus) whose working folder is inside the benchmark temp folder (SIGINT, a wait, then SIGKILL), whether or not it leads its own process group, and says so at batch start. It never touches a process outside that folder.
 - **Before a batch:** `connect.localhost`, `bank-a.localhost` and `bank-b.localhost` must resolve, or the batch stops. Beerus probes banks by these names, and a bank it cannot reach loops in `repairing`.
 - **Never touch the user's own Beerus.** That means no default ports 7443–7499 and no `.beerus` outside the temp folder.
 
@@ -247,7 +249,7 @@ The result:
 - **`score`:** the share of checks that passed.
 - **`wrong_calls`:** calls that exited with a usage, unknown-flag or unknown-command error.
 - **`seconds`:** time spent inside the agent's turns, without fixtures, collection or grading.
-- **`invalid`:** the trace touched this repo's path, or the real binary was called directly, or Postgres ran out of connections for the fixture or one of the agent's calls, or the agent crashed. A turn that exits non-zero within 10 seconds with no tool call and no reply is run once more; if it fails again the run is `invalid` with `agent crashed: <first error line>`.
+- **`invalid`:** the trace touched this repo's path, or the real binary was called directly, or Postgres ran out of connections for the fixture or one of the agent's calls, or the agent crashed. A turn that exits non-zero within 10 seconds with no tool call, no reply and no `beerus` call is run once more; if it fails again the run is `invalid` with `agent crashed: <first error line>`.
 - **`ungraded`:** the judge could not decide after two asks. The run neither passes nor fails: it is left out of pass rates and counted on its own, for a person to look at.
 
 ## Data

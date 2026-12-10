@@ -15,9 +15,10 @@ describe("an agent that crashed at start", () => {
     { name: "timed out", result: { ...quiet, timedOut: true }, ms: 1200, want: false },
     { name: "made a tool call", result: { ...quiet, rows: [{ type: "tool_call" as const }] }, ms: 1200, want: false },
     { name: "wrote a reply", result: { ...quiet, finalMessage: "hi" }, ms: 1200, want: false },
+    { name: "beerus was called", result: quiet, ms: 1200, want: false, called: true },
     { name: "could not start", result: { ...quiet, error: "spawn failed" }, ms: 5, want: false },
-  ])("$name", ({ result, ms, want }) => {
-    expect(isCrash(result, ms)).toBe(want);
+  ])("$name", ({ result, ms, want, called }) => {
+    expect(isCrash(result, ms, called === true)).toBe(want);
   });
 
   it("reads the error an agent printed on stdout", () => {
@@ -48,6 +49,13 @@ describe("retrying a crashed turn", () => {
     expect(result.crash).toBeUndefined();
     expect(result.exitCode).toBe(0);
     expect(result.finalMessage).toBe("hello");
+  });
+
+  it("does not run the turn again once beerus was called", async () => {
+    const counter = path.join(dir, "called");
+    const result = await agent(`echo x >> ${counter}; echo boom >&2; exit 1`).runTurn({ ...req(), calledBeerus: () => true });
+    expect(result.crash).toBeUndefined();
+    expect(fs.readFileSync(counter, "utf8").trim().split("\n")).toHaveLength(1);
   });
 
   it("reports a crash when the second try fails too", async () => {

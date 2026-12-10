@@ -5,14 +5,17 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { benchTmp } from "../harness/paths.js";
 import { alive } from "../harness/proc.js";
-import { beerusIn, stopLeftovers, stopProcesses, within } from "../harness/stack.js";
+import { acquireLock } from "../harness/lock.js";
+import { beerusIn, isBeerusServer, stopLeftovers, stopProcesses, within } from "../harness/stack.js";
 
 let inside = "";
 let outside = "";
+let tools = "";
 const children: ChildProcess[] = [];
 
 function start(name: string, cwd: string): ChildProcess {
-  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 300000)", ...name.split(" ")], { cwd, stdio: "ignore" });
+  const [command, ...rest] = name.split(" ");
+  const child = spawn(path.join(tools, command as string), [path.join(tools, "idle.js"), ...rest], { cwd, stdio: "ignore" });
   children.push(child);
   return child;
 }
@@ -29,12 +32,16 @@ beforeAll(() => {
   fs.mkdirSync(benchTmp, { recursive: true });
   inside = fs.mkdtempSync(path.join(benchTmp, "leftover-"));
   outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "outside-")));
+  tools = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tools-")));
+  fs.writeFileSync(path.join(tools, "idle.js"), "setTimeout(() => {}, 300000);\n");
+  for (const name of ["beerus", "sleeper", "opencode"]) fs.symlinkSync(process.execPath, path.join(tools, name));
 });
 
 afterAll(() => {
   for (const c of children) c.kill("SIGKILL");
   fs.rmSync(inside, { recursive: true, force: true });
   fs.rmSync(outside, { recursive: true, force: true });
+  fs.rmSync(tools, { recursive: true, force: true });
 });
 
 describe("paths", () => {
@@ -74,5 +81,46 @@ describe("beerus processes left behind", () => {
     expect(alive(left.pid as number)).toBe(false);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(new RegExp(`^stopping \\d+ beerus processe?s? left in ${benchTmp} by an earlier batch: .*\\b${left.pid}\\b`));
+  });
+});
+
+describe("which commands are Beerus servers", () => {
+  it.each([
+    { command: "/x/bin/beerus up", want: true },
+    { command: "./bin/beerus up --setup s.yml", want: true },
+    { command: "/x/beerus --home h up", want: true },
+    { command: "/x/beerus run --participant bank-a", want: true },
+    { command: "/x/beerus reset s", want: false },
+    { command: "/x/beerus bank list", want: false },
+    { command: "opencode run --model m --auto please run beerus up and show it", want: false },
+    { command: "claude -p use beerus up", want: false },
+    { command: "node oracle.js beerus up", want: false },
+  ])("$command", ({ command, want }) => {
+    expect(isBeerusServer(command, "beerus")).toBe(want);
+  });
+
+  it("ignores an agent whose prompt names beerus even in the benchmark folder", async () => {
+    const agent = start("opencode beerus up", inside);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await beerusIn(benchTmp)).not.toContain(agent.pid);
+    expect(alive(agent.pid as number)).toBe(true);
+  });
+});
+
+describe("batch lock", () => {
+  it("refuses while a live batch holds it and takes over from a dead one", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bench-lock-"));
+    try {
+      const release = acquireLock(dir, process.pid);
+      expect(() => acquireLock(dir, 999999)).toThrow(`another batch (pid ${process.pid}) is running in ${dir}; wait for it or stop it`);
+      release();
+      expect(fs.existsSync(path.join(dir, "batch.lock"))).toBe(false);
+      fs.writeFileSync(path.join(dir, "batch.lock"), "2147483000\n");
+      const again = acquireLock(dir, process.pid);
+      expect(fs.readFileSync(path.join(dir, "batch.lock"), "utf8").trim()).toBe(String(process.pid));
+      again();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

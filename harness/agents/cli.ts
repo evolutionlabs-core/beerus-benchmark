@@ -30,8 +30,8 @@ export function crashLine(result: Pick<TurnResult, "stderr" | "exitCode">): stri
   return first ?? `exit ${result.exitCode}`;
 }
 
-export function isCrash(result: Pick<TurnResult, "exitCode" | "timedOut" | "rows" | "finalMessage" | "error">, elapsedMs: number): boolean {
-  return result.exitCode !== 0 && !result.timedOut && result.error === undefined && elapsedMs < crashWindowMs && result.rows.length === 0 && result.finalMessage === "";
+export function isCrash(result: Pick<TurnResult, "exitCode" | "timedOut" | "rows" | "finalMessage" | "error">, elapsedMs: number, calledBeerus = false): boolean {
+  return !calledBeerus && result.exitCode !== 0 && !result.timedOut && result.error === undefined && elapsedMs < crashWindowMs && result.rows.length === 0 && result.finalMessage === "";
 }
 const watchEveryMs = 1000;
 
@@ -58,9 +58,9 @@ export class CliAgent implements Agent {
 
   async runTurn(req: TurnRequest): Promise<TurnResult> {
     let result = await this.attempt(req);
-    if (isCrash(result, result.elapsedMs)) result = await this.attempt(req);
+    if (isCrash(result, result.elapsedMs, req.calledBeerus?.() ?? false)) result = await this.attempt(req);
     const { elapsedMs, ...turn } = result;
-    if (isCrash(turn, elapsedMs)) return { ...turn, crash: `agent crashed: ${crashLine(turn)}` };
+    if (isCrash(turn, elapsedMs, req.calledBeerus?.() ?? false)) return { ...turn, crash: `agent crashed: ${crashLine(turn)}` };
     return turn;
   }
 

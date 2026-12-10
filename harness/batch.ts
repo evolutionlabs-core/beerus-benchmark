@@ -10,7 +10,8 @@ import { NoopAgent } from "./agents/oracle.js";
 import type { Agent } from "./agents/types.js";
 import type { Case } from "./cases.js";
 import { endBatch, insertBatch, insertRun, upsertGrade } from "./db.js";
-import { buildOpencodeTemplate, opencodeTemplate } from "./isolation.js";
+import { buildOpencodeTemplate, opencodeTemplate, removeOpencodeTokens } from "./isolation.js";
+import { acquireLock } from "./lock.js";
 import { benchTmp, realBeerus, repoRoot, runsRoot, slot, type Slot } from "./paths.js";
 import { assertFits, capReason, footprint, onTopOfStack, pgUsage, Room, roomMessage, RoomError, stackConnections, stackFootprint, waitLimitMs, workerCap, type Lease } from "./room.js";
 import { treeHash } from "./hash.js";
@@ -98,13 +99,25 @@ function failedRecord(opts: { batchId: string; caseId: string; agentId: string; 
 
 export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | undefined, log: (line: string) => void): Promise<{ id: string; outcomes: Outcome[] }> {
   await assertLocalhostNames();
-  await stopLeftovers(log);
+  const release = acquireLock(benchTmp);
   const template = opencodeTemplate(benchTmp);
-  buildOpencodeTemplate(template, os.homedir(), log);
+  const interrupted = (signal: NodeJS.Signals) => {
+    removeOpencodeTokens(benchTmp);
+    release();
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
   try {
+    await stopLeftovers(log);
+    removeOpencodeTokens(benchTmp);
+    buildOpencodeTemplate(template, os.homedir(), log);
     return await runPlanned(db, plan, judge, log);
   } finally {
-    fs.rmSync(template, { recursive: true, force: true });
+    process.off("SIGINT", interrupted);
+    process.off("SIGTERM", interrupted);
+    removeOpencodeTokens(benchTmp);
+    release();
   }
 }
 
