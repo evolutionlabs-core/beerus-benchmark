@@ -171,6 +171,7 @@ These run after the agent exits, in the workspace, with the agent's files. The a
   - A build that fails is torn down before the error is recorded.
 - **After each shared case:** clear the faults on every bank, resume suspended banks, and delete the workspace files except `.beerus`. Then wait up to 90 seconds for every bank to be active.
 - **Before each shared case:** check that Beerus answers and every bank is active, waiting up to 90 seconds. If not, rebuild the shared stack before the case runs, so one case's broken state never fails the next.
+- **A case never runs twice on one stack.** If the worker has already run the same case on its shared stack (another agent or trial), the stack is rebuilt first, so the agent never sees a second `Paylite 018` or `Musa Bello`. A rebuild takes about 3 seconds. The graders do not rely on it: they skip entities made before the run (see `fixture.yml`).
 - **Fresh cases** each run in a new workspace of their own (`wi/fresh-NNN`) on the worker's last 50 ports. The harness kills each fresh stack's process group afterwards, then runs `reset`.
 - **Before a batch:** `connect.localhost`, `bank-a.localhost` and `bank-b.localhost` must resolve, or the batch stops. Beerus probes banks by these names, and a bank it cannot reach loops in `repairing`.
 - **Never touch the user's own Beerus.** That means no default ports 7443–7499 and no `.beerus` outside the temp folder.

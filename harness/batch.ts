@@ -147,6 +147,7 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
 
   const worker = async (s: Slot) => {
     let stack: Stack | undefined;
+    let seen = new Set<string>();
     try {
       for (let job = await take(); job !== undefined; job = await take()) {
         try {
@@ -193,6 +194,7 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
         await finish(failed.record, failed.grade);
         return;
       }
+      seen.add(job.c.id);
       await attempt(job.c, job.agent, job.trial, s, ready);
       const reason = await sharedNeedsRebuild(ready, job.c);
       if (reason !== undefined) {
@@ -204,13 +206,15 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
     async function dropShared(): Promise<void> {
       const old = stack;
       stack = undefined;
+      seen = new Set();
       await old?.teardown();
     }
 
     async function healthyShared(c: Case): Promise<Stack> {
       const sick = stack === undefined ? undefined : await stack.unhealthy().catch((err: Error) => err.message);
-      if (stack !== undefined && sick === undefined) return stack;
-      if (stack !== undefined) log(`  w${s.index}: rebuilding the shared stack before ${c.id}: ${sick}`);
+      const stale = rebuildReason(sick, seen, c.id);
+      if (stack !== undefined && stale === undefined) return stack;
+      if (stack !== undefined) log(`  w${s.index}: rebuilding the shared stack before ${c.id}: ${stale}`);
       await dropShared();
       stack = await freshShared(s);
       return stack;
@@ -221,6 +225,11 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
   await saving;
   await endBatch(db, id);
   return { id, outcomes };
+}
+
+export function rebuildReason(sick: string | undefined, seen: Set<string>, caseId: string): string | undefined {
+  if (sick !== undefined) return sick;
+  return seen.has(caseId) ? `case ${caseId} already ran on it` : undefined;
 }
 
 const portWaitMs = 500;
