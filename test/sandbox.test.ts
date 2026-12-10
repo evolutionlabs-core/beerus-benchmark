@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { run } from "../harness/proc.js";
-import { installRoots, sandboxPrefix, seatbeltProfile, type SandboxSpec } from "../harness/sandbox.js";
+import { ancestors, installRoots, sandboxPrefix, seatbeltProfile, type SandboxSpec } from "../harness/sandbox.js";
 
 let root = "";
 let spec: SandboxSpec;
@@ -51,6 +51,7 @@ describe("agent sandbox", () => {
       `(deny file-read* file-write* (subpath "${root}/repo"))`,
       `(allow file-read* file-write* (subpath "${root}/ws"))`,
       "(allow file-read-metadata)",
+      ...ancestors(spec.visible).map((p) => `(allow file-read* (literal "${p}"))`),
       `(deny file-read* process-exec (literal "${root}/bin/real-beerus"))`,
     ]);
   });

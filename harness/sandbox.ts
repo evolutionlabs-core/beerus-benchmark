@@ -63,12 +63,21 @@ function quote(p: string): string {
   return JSON.stringify(p);
 }
 
+export function ancestors(paths: string[]): string[] {
+  const out = new Set<string>();
+  for (const p of paths) {
+    for (let dir = path.dirname(p); dir !== path.dirname(dir); dir = path.dirname(dir)) out.add(dir);
+  }
+  return [...out].sort();
+}
+
 export function seatbeltProfile(s: SandboxSpec): string {
   const lines = ["(version 1)", "(allow default)", `(deny file-read* file-write* (subpath ${quote(s.home)}))`];
   for (const p of s.homeAllowed) lines.push(`(allow file-read* file-write* (subpath ${quote(p)}))`);
   for (const p of s.hidden) lines.push(`(deny file-read* file-write* (subpath ${quote(p)}))`);
   for (const p of s.visible) lines.push(`(allow file-read* file-write* (subpath ${quote(p)}))`);
   lines.push("(allow file-read-metadata)");
+  for (const p of ancestors(s.visible)) lines.push(`(allow file-read* (literal ${quote(p)}))`);
   for (const b of s.blockedBinaries) lines.push(`(deny file-read* process-exec (literal ${quote(b)}))`);
   return lines.join("\n");
 }
