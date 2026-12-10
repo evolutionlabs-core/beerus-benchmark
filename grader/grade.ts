@@ -49,6 +49,7 @@ function mustAskBefore(regex: string, calls: CallRow[], messages: string[]): Che
 
 export function verdictWord(grade: Grade): string {
   if (grade.pass) return "PASS";
+  if (grade.invalid) return "INVALID";
   return grade.ungraded ? "UNGRADED" : "FAIL";
 }
 

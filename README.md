@@ -86,7 +86,7 @@ npm run bench -- trigger --agents claude-haiku --label description
 | Score one or more agents | `run --agents A,B --label NAME` |
 | Run only some cases | `run --cases 001-010` or `--split train` |
 | Repeat each case | `run --trials 3` |
-| Run faster | `run --workers 8` (1 to 20, default 4) |
+| Run faster | `run --workers 8` (1 to 20, default 4; fewer if Postgres has no room, and it says so) |
 | Measure what a skill adds | `compare RUN_A RUN_B` |
 | Test a skill's description | `trigger --agents A --label NAME` |
 | Check the grader | `oracle` must pass every case, `noop` must fail every case |

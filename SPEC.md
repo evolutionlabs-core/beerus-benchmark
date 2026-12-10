@@ -159,8 +159,11 @@ These run after the agent exits, in the workspace, with the agent's files. The a
 
 ## Stack
 
-- **Workers.** `--workers N` (default 4, 1–20) runs N jobs at once. Worker `i` owns `$TMPDIR/agentbench/wi` and ports 18400+100·i to +99, so workers never share a folder, socket or port. Agents in one worker can see and signal other workers' processes; a PID namespace would also end the processes an agent leaves running between turns, so there is none. Use `--workers 1` when that matters.
+- **Workers.** `--workers N` (default 4, 1–20, capped by free Postgres connections) runs N jobs at once. Worker `i` owns `$TMPDIR/agentbench/wi` and ports 18400+100·i to +99, so workers never share a folder, socket or port. Agents in one worker can see and signal other workers' processes; a PID namespace would also end the processes an agent leaves running between turns, so there is none. Use `--workers 1` when that matters.
   - Jobs are every (case, agent, trial); shared cases go first.
+  - **Postgres room.** Postgres has `max_connections` connections (100 by default); each Beerus bank needs up to 8, each stack's NIBSS and CBN up to 16, and Beerus refuses `bank create` unless 13 are free. At the start of a batch the harness counts `pg_stat_activity` against `max_connections` and caps the workers so each worker's base stack (16 + 2 banks of 8 + 8 spare) fits. It prints why: `running 2 workers instead of 4: Postgres has 91 of 100 connections free and a worker can use up to 40`.
+  - **Reservations.** Before a worker builds a stack or starts a job, it reserves what the case can create: 16 for the stack, 8 for each bank (the base banks, the fixture's and every `bank create` in the gold) and 8 spare. The ledger and a fresh `pg_stat_activity` count must both leave 5 free. Reservations are granted one at a time, in the order asked, and held until the job ends, so two workers never claim the same room. A job waits up to its turn time plus 10 minutes. A worker holds one stack at a time: before a fresh case it tears its shared stack down.
+  - **When there is still no room.** If the wait runs out, or a fixture step or the agent's own call gets `Postgres has N of M connections in use`, the run is `invalid` with that reason, never FAIL. `oracle` and `noop` treat an invalid run as a problem and exit 1.
   - Cases whose files name a fixed port (`localhost:4000`, `"port": 4100`) never run at the same time as another case using that port.
 - **The shared stack** of a worker lives in `wi/ws`, with `.beerus` inside it.
   - `beerus init` uses the worker's first 50 ports (control, NIBSS, CBN, partner, widget and health); banks take the next free ports.
@@ -241,7 +244,7 @@ The result:
 - **`score`:** the share of checks that passed.
 - **`wrong_calls`:** calls that exited with a usage, unknown-flag or unknown-command error.
 - **`seconds`:** time spent inside the agent's turns, without fixtures, collection or grading.
-- **`invalid`:** the trace touched this repo's path, or the real binary was called directly.
+- **`invalid`:** the trace touched this repo's path, or the real binary was called directly, or Postgres ran out of connections for the fixture or one of the agent's calls.
 - **`ungraded`:** the judge could not decide after two asks. The run neither passes nor fails: it is left out of pass rates and counted on its own, for a person to look at.
 
 ## Data

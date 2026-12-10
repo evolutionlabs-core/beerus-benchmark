@@ -9,10 +9,11 @@ import type { Agent } from "./agents/types.js";
 import type { Case } from "./cases.js";
 import { endBatch, insertBatch, insertRun, upsertGrade } from "./db.js";
 import { realBeerus, repoRoot, runsRoot, slot, type Slot } from "./paths.js";
+import { assertFits, capReason, footprint, pgUsage, Room, roomMessage, RoomError, stackFootprint, waitLimitMs, workerCap, type Lease } from "./room.js";
 import { treeHash } from "./hash.js";
 import { executeCase, snapshotSkill, type RunRecord } from "./runner.js";
 import { sleep } from "./proc.js";
-import { Stack } from "./stack.js";
+import { Stack, baseBankIds } from "./stack.js";
 
 export type Kind = "run" | "oracle" | "noop";
 
@@ -26,7 +27,7 @@ export type BatchPlan = {
   workers: number;
 };
 
-export type Outcome = { runId: string; caseId: string; agentId: string; trial: number; grade: Grade; seconds: number };
+export type Outcome = { runId: string; caseId: string; agentId: string; trial: number; grade: Grade; seconds: number; broken: boolean };
 
 export function batchId(kind: Kind, now = new Date()): string {
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\..*/, "").replace("T", "-");
@@ -61,7 +62,7 @@ async function freshShared(s: Slot): Promise<Stack> {
   }
 }
 
-function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: number; skill: boolean; message: string }): { record: RunRecord; grade: Grade } {
+function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: number; skill: boolean; message: string; invalid?: boolean }): { record: RunRecord; grade: Grade } {
   const now = new Date();
   const record: RunRecord = {
     id: `${opts.batchId}__${opts.c.id}__${opts.agentId}__t${opts.trial}`,
@@ -76,7 +77,7 @@ function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: 
     agentMs: 0,
     startedAt: now,
     endedAt: now,
-    exit: "harness_error",
+    exit: opts.invalid ? "invalid" : "harness_error",
     turnsSent: 0,
     tokensIn: 0,
     tokensOut: 0,
@@ -88,12 +89,19 @@ function failedRecord(opts: { batchId: string; c: Case; agentId: string; trial: 
     notes: [opts.message],
     secrets: [],
   };
-  const grade: Grade = { pass: false, score: 0, invalid: false, invalid_reason: null, ungraded: false, wrong_calls: 0, checks: [{ name: "harness", passed: false, evidence: opts.message }] };
+  const grade: Grade = { pass: false, score: 0, invalid: opts.invalid === true, invalid_reason: opts.invalid ? opts.message : null, ungraded: false, wrong_calls: 0, checks: [{ name: "harness", passed: false, evidence: opts.message }] };
   return { record, grade };
 }
 
 export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | undefined, log: (line: string) => void): Promise<{ id: string; outcomes: Outcome[] }> {
   await assertLocalhostNames();
+  const baseBanks = baseBankIds().length;
+  const { room, usage } = await Room.open(() => pgUsage(db));
+  assertFits(plan.cases, usage, baseBanks);
+  const perWorker = stackFootprint(baseBanks);
+  const workers = workerCap(Math.max(1, plan.workers), usage, perWorker);
+  if (workers < plan.workers) log(capReason(plan.workers, workers, usage, perWorker));
+  const roomWaitMs = waitLimitMs(plan.cases);
   const id = batchId(plan.kind);
   const agents = agentsFor(plan.kind, plan.agents);
   const names = agents.map((a) => (typeof a === "string" ? a : a.id));
@@ -113,7 +121,9 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
     try {
       done = await executeCase({ batchId: id, trial, skill: plan.skill, case: c, agent, sharedStack: stack, slot: s, skillSource }, judge);
     } catch (err) {
-      done = failedRecord({ batchId: id, c, agentId, trial, skill: plan.skill, message: (err as Error).message });
+      const message = (err as Error).message;
+      const noRoom = roomMessage.test(message);
+      done = failedRecord({ batchId: id, c, agentId, trial, skill: plan.skill, message: noRoom ? `Postgres ran out of connections during the fixture: ${message}` : message, invalid: noRoom });
     }
     await finish(done.record, done.grade);
   };
@@ -150,6 +160,25 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
     }
 
     async function runJob(job: (typeof jobs)[number]): Promise<void> {
+      const agentId = typeof job.agent === "string" ? job.agent : job.agent.id;
+      if (job.c.input.group === "fresh") await dropShared();
+      let lease: Lease;
+      try {
+        lease = await room.reserve(footprint(job.c, baseBanks), `case ${job.c.id}`, roomWaitMs);
+      } catch (err) {
+        if (!(err instanceof RoomError)) throw err;
+        const failed = failedRecord({ batchId: id, c: job.c, agentId, trial: job.trial, skill: plan.skill, message: err.message, invalid: true });
+        await finish(failed.record, failed.grade);
+        return;
+      }
+      try {
+        await runHeld(job, agentId);
+      } finally {
+        lease.release();
+      }
+    }
+
+    async function runHeld(job: (typeof jobs)[number], agentId: string): Promise<void> {
       if (job.c.input.group === "fresh") {
         await attempt(job.c, job.agent, job.trial, s, undefined);
         return;
@@ -158,8 +187,9 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
       try {
         ready = await healthyShared(job.c);
       } catch (err) {
-        const agentId = typeof job.agent === "string" ? job.agent : job.agent.id;
-        const failed = failedRecord({ batchId: id, c: job.c, agentId, trial: job.trial, skill: plan.skill, message: `shared stack: ${(err as Error).message}` });
+        const message = (err as Error).message;
+        const noRoom = roomMessage.test(message);
+        const failed = failedRecord({ batchId: id, c: job.c, agentId, trial: job.trial, skill: plan.skill, message: noRoom ? `Postgres ran out of connections while building the shared stack: ${message}` : `shared stack: ${message}`, invalid: noRoom });
         await finish(failed.record, failed.grade);
         return;
       }
@@ -167,24 +197,27 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
       const reason = await sharedNeedsRebuild(ready, job.c);
       if (reason !== undefined) {
         log(`  w${s.index}: rebuilding the shared stack: ${reason}`);
-        stack = undefined;
-        await ready.teardown();
+        await dropShared();
       }
+    }
+
+    async function dropShared(): Promise<void> {
+      const old = stack;
+      stack = undefined;
+      await old?.teardown();
     }
 
     async function healthyShared(c: Case): Promise<Stack> {
       const sick = stack === undefined ? undefined : await stack.unhealthy().catch((err: Error) => err.message);
       if (stack !== undefined && sick === undefined) return stack;
       if (stack !== undefined) log(`  w${s.index}: rebuilding the shared stack before ${c.id}: ${sick}`);
-      const old = stack;
-      stack = undefined;
-      await old?.teardown();
+      await dropShared();
       stack = await freshShared(s);
       return stack;
     }
   };
 
-  await Promise.all(Array.from({ length: Math.max(1, plan.workers) }, (_v, i) => worker(slot(i))));
+  await Promise.all(Array.from({ length: workers }, (_v, i) => worker(slot(i))));
   await saving;
   await endBatch(db, id);
   return { id, outcomes };
@@ -218,7 +251,7 @@ async function save(db: pg.Client, record: RunRecord, grade: Grade, outcomes: Ou
     throw new Error(`store run ${record.id}: ${(err as Error).message}`);
   }
   const seconds = Math.round((record.endedAt.getTime() - record.startedAt.getTime()) / 1000);
-  outcomes.push({ runId: record.id, caseId: record.caseId, agentId: record.agentId, trial: record.trial, grade, seconds });
+  outcomes.push({ runId: record.id, caseId: record.caseId, agentId: record.agentId, trial: record.trial, grade, seconds, broken: record.exit === "harness_error" || grade.invalid });
   const failed = grade.checks.filter((c) => !c.passed).map((c) => `${c.name}: ${c.evidence}`);
   log(`${record.caseId} ${record.agentId} t${record.trial} ${verdictWord(grade)} ${seconds}s${record.skillLoaded === false ? " (skill not loaded)" : ""}${failed.length > 0 ? `\n    ${failed.join("\n    ")}` : ""}${record.notes.length > 0 ? `\n    notes: ${record.notes.join("; ")}` : ""}`);
 }

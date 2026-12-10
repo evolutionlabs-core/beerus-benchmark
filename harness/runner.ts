@@ -25,6 +25,7 @@ import { substitute, type Refs } from "./refs.js";
 import { seconds } from "./schema.js";
 import { Stack, removeWorkspace, safePids } from "./stack.js";
 import { killGroup } from "./proc.js";
+import { roomCallReason } from "./room.js";
 
 export type RunRecord = {
   id: string;
@@ -273,6 +274,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       notes.push(`computer use started: ${computerUse.join(" | ")}`);
       console.error(`bench: ${c.id} ${agentName}: ${computerUseReason}: ${computerUse.join(" | ")}`);
     }
+    invalid ??= roomCallReason(calls);
     if (invalid === null && fs.existsSync(stack.stateDir)) {
       try {
         await stack.assertPorts();
