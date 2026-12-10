@@ -11,7 +11,7 @@ describe("an agent that crashed at start", () => {
   it.each([
     { name: "fast exit, nothing said", result: quiet, ms: 1200, want: true },
     { name: "exit 0", result: { ...quiet, exitCode: 0 }, ms: 1200, want: false },
-    { name: "too slow", result: quiet, ms: 10000, want: false },
+    { name: "too slow", result: quiet, ms: 30000, want: false },
     { name: "timed out", result: { ...quiet, timedOut: true }, ms: 1200, want: false },
     { name: "made a tool call", result: { ...quiet, rows: [{ type: "tool_call" as const }] }, ms: 1200, want: false },
     { name: "wrote a reply", result: { ...quiet, finalMessage: "hi" }, ms: 1200, want: false },

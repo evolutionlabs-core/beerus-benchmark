@@ -14,7 +14,7 @@ function fill(template: string[], values: Record<string, string>): string[] {
 }
 
 const drainMs = 2000;
-export const crashWindowMs = 10000;
+export const crashWindowMs = 30000;
 
 export function stdoutError(stdout: string): string {
   for (const e of jsonLines(stdout.split("\n"))) {

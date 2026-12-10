@@ -249,7 +249,7 @@ The result:
 - **`score`:** the share of checks that passed.
 - **`wrong_calls`:** calls that exited with a usage, unknown-flag or unknown-command error.
 - **`seconds`:** time spent inside the agent's turns, without fixtures, collection or grading.
-- **`invalid`:** the trace touched this repo's path, or the real binary was called directly, or Postgres ran out of connections for the fixture or one of the agent's calls, or the agent crashed. A turn that exits non-zero within 10 seconds with no tool call, no reply and no `beerus` call is run once more; if it fails again the run is `invalid` with `agent crashed: <first error line>`.
+- **`invalid`:** the trace touched this repo's path, or the real binary was called directly, or Postgres ran out of connections for the fixture or one of the agent's calls, or the agent crashed. A turn that exits non-zero within 30 seconds with no tool call, no reply and no `beerus` call is run once more; if it fails again the run is `invalid` with `agent crashed: <first error line>`.
 - **`ungraded`:** the judge could not decide after two asks. The run neither passes nor fails: it is left out of pass rates and counted on its own, for a person to look at.
 
 ## Data
