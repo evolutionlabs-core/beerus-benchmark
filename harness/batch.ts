@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import dns from "node:dns/promises";
@@ -8,7 +10,8 @@ import { NoopAgent } from "./agents/oracle.js";
 import type { Agent } from "./agents/types.js";
 import type { Case } from "./cases.js";
 import { endBatch, insertBatch, insertRun, upsertGrade } from "./db.js";
-import { realBeerus, repoRoot, runsRoot, slot, type Slot } from "./paths.js";
+import { buildOpencodeTemplate, opencodeTemplate } from "./isolation.js";
+import { benchTmp, realBeerus, repoRoot, runsRoot, slot, type Slot } from "./paths.js";
 import { assertFits, capReason, footprint, onTopOfStack, pgUsage, Room, roomMessage, RoomError, stackConnections, stackFootprint, waitLimitMs, workerCap, type Lease } from "./room.js";
 import { treeHash } from "./hash.js";
 import { executeCase, snapshotSkill, type RunRecord } from "./runner.js";
@@ -96,6 +99,16 @@ function failedRecord(opts: { batchId: string; caseId: string; agentId: string; 
 export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | undefined, log: (line: string) => void): Promise<{ id: string; outcomes: Outcome[] }> {
   await assertLocalhostNames();
   await stopLeftovers(log);
+  const template = opencodeTemplate(benchTmp);
+  buildOpencodeTemplate(template, os.homedir(), log);
+  try {
+    return await runPlanned(db, plan, judge, log);
+  } finally {
+    fs.rmSync(template, { recursive: true, force: true });
+  }
+}
+
+async function runPlanned(db: pg.Client, plan: BatchPlan, judge: Judge | undefined, log: (line: string) => void): Promise<{ id: string; outcomes: Outcome[] }> {
   const baseBanks = baseBankIds().length;
   const { room, usage } = await Room.open(() => pgUsage(db));
   assertFits(plan.cases, usage, baseBanks);

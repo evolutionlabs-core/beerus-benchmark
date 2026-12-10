@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { benchTmp } from "./paths.js";
 
 export type Isolation = { env: Record<string, string>; cleanup: () => void };
 
@@ -22,23 +24,83 @@ export function codexIsolation(dir: string, userHome = os.homedir(), source = pr
   return { env: { CODEX_HOME: home }, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
 }
 
-export function opencodeIsolation(dir: string, userHome = os.homedir()): Isolation {
+const accountTables = ["account", "account_state", "control_account"];
+
+export const opencodeTemplate = (benchTmp: string): string => path.join(benchTmp, "opencode-template");
+
+function opencodeData(home: string): string {
+  return path.join(home, ".local", "share", "opencode");
+}
+
+export function buildOpencodeTemplate(template: string, userHome: string, log: (line: string) => void): void {
+  fs.rmSync(template, { recursive: true, force: true });
+  const data = opencodeData(template);
+  fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+  const real = opencodeData(userHome);
+  if (fs.existsSync(path.join(real, "auth.json"))) {
+    fs.copyFileSync(path.join(real, "auth.json"), path.join(data, "auth.json"));
+    fs.chmodSync(path.join(data, "auth.json"), 0o600);
+  } else log("opencode: no auth.json to copy");
+  const dbFile = path.join(real, "opencode.db");
+  if (!fs.existsSync(dbFile)) {
+    log("opencode: no opencode.db to copy the signed-in account from; free models that need the account may not answer");
+    return;
+  }
+  const source = new DatabaseSync(dbFile, { readOnly: true });
+  const target = new DatabaseSync(path.join(data, "opencode.db"));
+  try {
+    const missing: string[] = [];
+    for (const table of accountTables) {
+      const def = source.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string } | undefined;
+      if (def === undefined) {
+        missing.push(table);
+        continue;
+      }
+      target.exec(def.sql);
+      const rows = source.prepare(`SELECT * FROM "${table}"`).all() as Record<string, any>[];
+      for (const row of rows) {
+        const cols = Object.keys(row);
+        target.prepare(`INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(",")}) VALUES (${cols.map(() => "?").join(",")})`).run(...cols.map((c) => row[c]));
+      }
+    }
+    if (missing.length > 0) log(`opencode: opencode.db has no ${missing.join(", ")} table${missing.length === 1 ? "" : "s"}; went on without ${missing.length === 1 ? "it" : "them"}`);
+  } finally {
+    source.close();
+    target.close();
+  }
+  fs.chmodSync(path.join(data, "opencode.db"), 0o600);
+}
+
+export function opencodeIsolation(dir: string, userHome = os.homedir(), template?: string): Isolation {
   const home = path.join(dir, "opencode-home");
-  const data = path.join(home, ".local", "share", "opencode");
+  const data = opencodeData(home);
   const config = path.join(home, ".config", "opencode");
   fs.mkdirSync(data, { recursive: true, mode: 0o700 });
   fs.mkdirSync(config, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(config, "opencode.json"), JSON.stringify({ $schema: "https://opencode.ai/config.json", mcp: {} }) + "\n");
-  const auth = path.join(userHome, ".local", "share", "opencode", "auth.json");
-  if (fs.existsSync(auth)) {
-    fs.copyFileSync(auth, path.join(data, "auth.json"));
-    fs.chmodSync(path.join(data, "auth.json"), 0o600);
+  const cleanup = () => fs.rmSync(home, { recursive: true, force: true });
+  try {
+    if (template !== undefined && fs.existsSync(opencodeData(template))) {
+      for (const name of fs.readdirSync(opencodeData(template))) {
+        fs.copyFileSync(path.join(opencodeData(template), name), path.join(data, name));
+        fs.chmodSync(path.join(data, name), 0o600);
+      }
+    } else {
+      const auth = path.join(opencodeData(userHome), "auth.json");
+      if (fs.existsSync(auth)) {
+        fs.copyFileSync(auth, path.join(data, "auth.json"));
+        fs.chmodSync(path.join(data, "auth.json"), 0o600);
+      }
+    }
+  } catch (err) {
+    cleanup();
+    throw err;
   }
-  return { env: { HOME: home }, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
+  return { env: { HOME: home }, cleanup };
 }
 
 export function isolate(cli: string, dir: string): Isolation {
   if (cli === "codex") return codexIsolation(dir);
-  if (cli === "opencode") return opencodeIsolation(dir);
+  if (cli === "opencode") return opencodeIsolation(dir, os.homedir(), opencodeTemplate(benchTmp));
   return { env: {}, cleanup: () => undefined };
 }

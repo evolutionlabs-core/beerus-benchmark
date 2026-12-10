@@ -4,7 +4,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { asksQuestion } from "../harness/asked.js";
 import { allowlistedEnv, cleanPath, gitEnv } from "../harness/env.js";
-import { opencodeIsolation } from "../harness/isolation.js";
+import { DatabaseSync } from "node:sqlite";
+import { buildOpencodeTemplate, opencodeIsolation } from "../harness/isolation.js";
 import { repoRoot, realBeerus } from "../harness/paths.js";
 import { homeAllowedFor } from "../harness/sandbox.js";
 import { redactDeep, redactText, secretEnvValues } from "../harness/redact.js";
@@ -190,5 +191,61 @@ describe("opencode home", () => {
 
   it("needs no part of the real home", () => {
     expect(homeAllowedFor("opencode", "/h", "linux").filter((p) => p.startsWith("/h/.local") || p.startsWith("/h/.config") || p.startsWith("/h/.cache"))).toEqual([]);
+  });
+});
+
+describe("opencode template", () => {
+  const setup = (tables: string[]) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bench-tpl-"));
+    const data = path.join(root, "user", ".local", "share", "opencode");
+    fs.mkdirSync(data, { recursive: true });
+    fs.writeFileSync(path.join(data, "auth.json"), '{"k":"v"}');
+    const db = new DatabaseSync(path.join(data, "opencode.db"));
+    for (const t of tables) db.exec(`CREATE TABLE ${t} (id integer primary key, token text)`);
+    db.exec("CREATE TABLE message (id integer primary key, body text)");
+    for (const t of tables) db.exec(`INSERT INTO ${t} (token) VALUES ('fake-${t}')`);
+    db.exec("INSERT INTO message (body) VALUES ('history')");
+    db.close();
+    return { root, user: path.join(root, "user"), template: path.join(root, "template") };
+  };
+
+  it("copies only the account rows and the login, and each run gets its own copy", () => {
+    const { root, user, template } = setup(["account", "account_state", "control_account"]);
+    try {
+      const lines: string[] = [];
+      buildOpencodeTemplate(template, user, (l) => lines.push(l));
+      expect(lines).toEqual([]);
+      const dbFile = path.join(template, ".local/share/opencode/opencode.db");
+      expect(fs.statSync(dbFile).mode & 0o777).toBe(0o600);
+      const db = new DatabaseSync(dbFile, { readOnly: true });
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r: any) => r.name)).toEqual(["account", "account_state", "control_account"]);
+      expect(db.prepare("SELECT token FROM account").all()).toEqual([{ token: "fake-account" }]);
+      db.close();
+      const iso = opencodeIsolation(path.join(root, "run"), user, template);
+      const home = path.join(root, "run", "opencode-home", ".local/share/opencode");
+      expect(fs.readdirSync(home).sort()).toEqual(["auth.json", "opencode.db"]);
+      expect(fs.statSync(path.join(home, "opencode.db")).mode & 0o777).toBe(0o600);
+      iso.cleanup();
+      expect(fs.existsSync(path.join(root, "run", "opencode-home"))).toBe(false);
+      expect(fs.existsSync(dbFile)).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("goes on and says so, without values, when a table or the db is missing", () => {
+    const { root, user, template } = setup(["account"]);
+    try {
+      const lines: string[] = [];
+      buildOpencodeTemplate(template, user, (l) => lines.push(l));
+      expect(lines).toEqual(["opencode: opencode.db has no account_state, control_account tables; went on without them"]);
+      fs.rmSync(path.join(user, ".local/share/opencode/opencode.db"));
+      const again: string[] = [];
+      buildOpencodeTemplate(template, user, (l) => again.push(l));
+      expect(again).toEqual(["opencode: no opencode.db to copy the signed-in account from; free models that need the account may not answer"]);
+      expect(fs.existsSync(path.join(template, ".local/share/opencode/auth.json"))).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
