@@ -1,5 +1,5 @@
 import type pg from "pg";
-import type { CallRow } from "../grader/checks/types.js";
+import { isRehearsal, type CallRow } from "../grader/checks/types.js";
 import type { Case } from "./cases.js";
 import { sleep } from "./proc.js";
 import { seconds } from "./schema.js";
@@ -14,16 +14,24 @@ const pollMs = 1000;
 
 export const roomMessage = /Postgres has \d+ of \d+ connections? in use/;
 
-export function roomCallReason(calls: CallRow[]): string | null {
+export function bankCreates(calls: CallRow[]): number {
+  return calls.filter((c) => c.argv[0] === "bank" && c.argv[1] === "create" && !isRehearsal(c.argv)).length;
+}
+
+export type RoomVerdict = { reason: string | null; invalid: boolean };
+
+export function roomVerdict(calls: CallRow[], goldBanks: number, passed: boolean): RoomVerdict {
   const hit = calls.find((c) => roomMessage.test(c.stderr) || roomMessage.test(c.stdout));
-  return hit === undefined ? null : `Postgres ran out of connections during call ${hit.seq} (beerus ${hit.argv.join(" ")}), so the run says nothing about the agent`;
+  if (hit === undefined) return { reason: null, invalid: false };
+  const reason = `Postgres ran out of connections during call ${hit.seq} (beerus ${hit.argv.join(" ")})`;
+  return { reason, invalid: !passed && bankCreates(calls) <= goldBanks };
 }
 
 export type Usage = { used: number; max: number };
 
 export type Probe = () => Promise<Usage>;
 
-export type Lease = { release: () => void };
+export type Lease = { release: () => void; split: (part: number) => Lease };
 
 export class RoomError extends Error {}
 
@@ -36,14 +44,25 @@ export async function pgUsage(db: pg.Client): Promise<Usage> {
   return row;
 }
 
+export function stackConnections(banks: number): number {
+  return coreConnections + connectionsPerBank * banks;
+}
+
 export function stackFootprint(banks: number): number {
-  return coreConnections + connectionsPerBank * banks + jobMargin;
+  return stackConnections(banks) + jobMargin;
+}
+
+export function goldBankCount(c: Case): number {
+  return c.gold.actions.filter((a) => a.run !== undefined && /\bbank create\b/.test(a.run)).length;
 }
 
 export function footprint(c: Case, baseBanks: number): number {
   const stackBanks = c.fixture.stack === "none" ? 0 : baseBanks;
-  const goldBanks = c.gold.actions.filter((a) => a.run !== undefined && /\bbank create\b/.test(a.run)).length;
-  return stackFootprint(stackBanks + c.fixture.banks.length + goldBanks);
+  return stackFootprint(stackBanks + c.fixture.banks.length + goldBankCount(c));
+}
+
+export function onTopOfStack(c: Case, baseBanks: number): number {
+  return footprint(c, baseBanks) - stackConnections(baseBanks);
 }
 
 export function assertFits(cases: Case[], usage: Usage, baseBanks: number): void {
@@ -83,32 +102,40 @@ export class Room {
   }
 
   async reserve(need: number, what: string, limitMs: number): Promise<Lease> {
+    const deadline = this.now() + limitMs;
     const turn = this.gate;
     let next!: () => void;
     this.gate = new Promise<void>((resolve) => (next = resolve));
     await turn;
     try {
-      return await this.claim(need, what, limitMs);
+      return await this.claim(need, what, limitMs, deadline);
     } finally {
       next();
     }
   }
 
-  private async claim(need: number, what: string, limitMs: number): Promise<Lease> {
-    const deadline = this.now() + limitMs;
+  private lease(amount: number): Lease {
+    let left = amount;
+    return {
+      release: () => {
+        this.held -= left;
+        left = 0;
+      },
+      split: (part) => {
+        const taken = Math.min(part, left);
+        left -= taken;
+        return this.lease(taken);
+      },
+    };
+  }
+
+  private async claim(need: number, what: string, limitMs: number, deadline: number): Promise<Lease> {
     for (;;) {
       const usage = await this.probe();
       if (this.external + need + beerusSpare > usage.max) throw new RoomError(`${what} needs up to ${plural(need, "connection")}, but Postgres allows ${usage.max} and ${this.external} were in use before the batch started`);
-      if (usage.used + need + beerusSpare <= usage.max && this.external + this.held + need + beerusSpare <= usage.max) {
+      if (Math.max(usage.used, this.held) + need + beerusSpare <= usage.max && this.external + this.held + need + beerusSpare <= usage.max) {
         this.held += need;
-        let released = false;
-        return {
-          release: () => {
-            if (released) return;
-            released = true;
-            this.held -= need;
-          },
-        };
+        return this.lease(need);
       }
       if (this.now() >= deadline) throw new RoomError(`${what} found no room for ${plural(need, "connection")} in ${Math.round(limitMs / 1000)}s: Postgres has ${usage.used} of ${usage.max} in use and running cases hold ${this.held} more`);
       await this.wait(pollMs);

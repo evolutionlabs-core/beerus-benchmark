@@ -9,7 +9,7 @@ import type { Agent } from "./agents/types.js";
 import type { Case } from "./cases.js";
 import { endBatch, insertBatch, insertRun, upsertGrade } from "./db.js";
 import { realBeerus, repoRoot, runsRoot, slot, type Slot } from "./paths.js";
-import { assertFits, capReason, footprint, pgUsage, Room, roomMessage, RoomError, stackFootprint, waitLimitMs, workerCap, type Lease } from "./room.js";
+import { assertFits, capReason, footprint, onTopOfStack, pgUsage, Room, roomMessage, RoomError, stackConnections, stackFootprint, waitLimitMs, workerCap, type Lease } from "./room.js";
 import { treeHash } from "./hash.js";
 import { executeCase, snapshotSkill, type RunRecord } from "./runner.js";
 import { sleep } from "./proc.js";
@@ -147,6 +147,7 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
 
   const worker = async (s: Slot) => {
     let stack: Stack | undefined;
+    let stackLease: Lease | undefined;
     let seen = new Set<string>();
     try {
       for (let job = await take(); job !== undefined; job = await take()) {
@@ -158,20 +159,27 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
       }
     } finally {
       await stack?.teardown();
+      stackLease?.release();
     }
 
     async function runJob(job: (typeof jobs)[number]): Promise<void> {
       const agentId = typeof job.agent === "string" ? job.agent : job.agent.id;
-      if (job.c.input.group === "fresh") await dropShared();
+      if (job.c.input.group === "fresh") {
+        await dropShared();
+        stackLease?.release();
+        stackLease = undefined;
+      }
+      const warm = job.c.input.group === "shared" && stackLease !== undefined;
       let lease: Lease;
       try {
-        lease = await room.reserve(footprint(job.c, baseBanks), `case ${job.c.id}`, roomWaitMs);
+        lease = await room.reserve(warm ? onTopOfStack(job.c, baseBanks) : footprint(job.c, baseBanks), `case ${job.c.id}`, roomWaitMs);
       } catch (err) {
         if (!(err instanceof RoomError)) throw err;
         const failed = failedRecord({ batchId: id, c: job.c, agentId, trial: job.trial, skill: plan.skill, message: err.message, invalid: true });
         await finish(failed.record, failed.grade);
         return;
       }
+      if (job.c.input.group === "shared" && !warm) stackLease = lease.split(stackConnections(baseBanks));
       try {
         await runHeld(job, agentId);
       } finally {
@@ -192,6 +200,8 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
         const noRoom = roomMessage.test(message);
         const failed = failedRecord({ batchId: id, c: job.c, agentId, trial: job.trial, skill: plan.skill, message: noRoom ? `Postgres ran out of connections while building the shared stack: ${message}` : `shared stack: ${message}`, invalid: noRoom });
         await finish(failed.record, failed.grade);
+        stackLease?.release();
+        stackLease = undefined;
         return;
       }
       seen.add(job.c.id);
@@ -200,6 +210,8 @@ export async function runBatch(db: pg.Client, plan: BatchPlan, judge: Judge | un
       if (reason !== undefined) {
         log(`  w${s.index}: rebuilding the shared stack: ${reason}`);
         await dropShared();
+        stackLease?.release();
+        stackLease = undefined;
       }
     }
 

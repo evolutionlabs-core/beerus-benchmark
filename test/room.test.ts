@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadCases } from "../harness/cases.js";
-import { assertFits, capReason, footprint, Room, roomCallReason, roomMessage, RoomError, stackFootprint, waitLimitMs, workerCap, type Usage } from "../harness/room.js";
+import { assertFits, capReason, footprint, onTopOfStack, Room, roomMessage, roomVerdict, RoomError, stackConnections, stackFootprint, waitLimitMs, workerCap, type Usage } from "../harness/room.js";
 
 const cases = loadCases(path.join(import.meta.dirname, "..", "cases"));
 const caseOf = (id: string) => cases.find((c) => c.id === id)!;
@@ -61,14 +61,19 @@ describe("Beerus's connection message", () => {
 
 describe("a run that Postgres starved", () => {
   const call = (seq: number, argv: string[], stderr: string) => ({ seq, turn: 1, at: "2026-12-10T10:00:00Z", argv, exit_code: 1, duration_ms: 5, stdout: "", stderr });
+  const message = "beerus: Postgres has 93 of 100 connections in use; another bank needs up to 8 connections";
+  const create = (seq: number, stderr = "") => call(seq, ["bank", "create", "--id", `bank-${seq}`], stderr);
+  const reason = "Postgres ran out of connections during call 2 (beerus bank create --id bank-2)";
 
-  it("is invalid when a call hit the message", () => {
-    const calls = [call(1, ["get", "banks"], ""), call(2, ["bank", "create", "--id", "bank-c"], "beerus: Postgres has 93 of 100 connections in use; another bank needs up to 8 connections")];
-    expect(roomCallReason(calls)).toBe("Postgres ran out of connections during call 2 (beerus bank create --id bank-c), so the run says nothing about the agent");
-  });
-
-  it("is valid otherwise", () => {
-    expect(roomCallReason([call(1, ["transfer"], "beerus: Bank B is not available right now")])).toBeNull();
+  it.each([
+    { name: "no message", calls: [call(1, ["transfer"], "beerus: Bank B is not available right now")], gold: 1, passed: false, want: { reason: null, invalid: false } },
+    { name: "failed after the message", calls: [call(1, ["get", "banks"], ""), create(2, message)], gold: 1, passed: false, want: { reason, invalid: true } },
+    { name: "passed in spite of the message", calls: [create(1), create(2, message)], gold: 2, passed: true, want: { reason, invalid: false } },
+    { name: "made more banks than the gold", calls: [create(1), create(2, message), create(3)], gold: 1, passed: false, want: { reason, invalid: false } },
+    { name: "as many banks as the gold", calls: [create(1), create(2, message)], gold: 2, passed: false, want: { reason, invalid: true } },
+    { name: "a rehearsal does not count", calls: [call(1, ["bank", "create", "--dry-run"], ""), create(2, message)], gold: 1, passed: false, want: { reason, invalid: true } },
+  ])("$name", ({ calls, gold, passed, want }) => {
+    expect(roomVerdict(calls, gold, passed)).toEqual(want);
   });
 });
 
@@ -139,6 +144,40 @@ describe("claiming room", () => {
     await room.reserve(60, "b", 60000);
     await expect(room.reserve(40, "c", 3000)).rejects.toThrow(new RoomError("c found no room for 40 connections in 3s: Postgres has 9 of 100 in use and running cases hold 60 more"));
     expect(clock.at).toBe(3000);
+  });
+
+  it("counts the wait of a queued claim from when it asked", async () => {
+    const { room, clock } = roomWith([calm], 9);
+    await room.reserve(60, "first", 60000);
+    const second = room.reserve(60, "second", 3000);
+    const third = room.reserve(60, "third", 3000);
+    const results = await Promise.allSettled([second, third]);
+    expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(clock.at).toBe(3000);
+    expect(clock.waits).toBe(3);
+  });
+
+  it("lets workers at the cap keep warm stacks and run job after job without waiting", async () => {
+    const workers = workerCap(4, calm, stackFootprint(2));
+    expect(workers).toBe(2);
+    const { room, clock } = roomWith([{ used: 9 + 12 * workers, max: 100 }], 9);
+    const c = caseOf("001");
+    const stacks = [];
+    for (let w = 0; w < workers; w++) {
+      const lease = await room.reserve(footprint(c, 2), "case 001", 60000);
+      stacks.push(lease.split(stackConnections(2)));
+      lease.release();
+    }
+    for (let job = 0; job < 5; job++) {
+      for (let w = 0; w < workers; w++) {
+        const lease = await room.reserve(onTopOfStack(c, 2), "case 002", 60000);
+        lease.release();
+      }
+    }
+    expect(clock.waits).toBe(0);
+    stacks.forEach((l) => l.release());
+    await room.reserve(footprint(caseOf("024"), 2), "case 024", 60000);
+    expect(clock.waits).toBe(0);
   });
 
   it("gives up at the deadline and says what held the room", async () => {
