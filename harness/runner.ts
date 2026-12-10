@@ -179,7 +179,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
   fs.mkdirSync(dotfiles, { recursive: true });
   const cliName = typeof opts.agent === "string" ? "oracle" : opts.agent instanceof CliAgent ? opts.agent.spec.cli : "other";
   const isolation = isolate(cliName, runDir);
-  const env = allowlistedEnv(bin, { ZDOTDIR: dotfiles, BASH_ENV: "", ENV: "", ...isolation.env });
+  const env = allowlistedEnv(bin, { ZDOTDIR: dotfiles, BASH_ENV: "", ENV: "", PWD: workspace, ...isolation.env });
   const sandbox = sandboxPrefix({
     home: os.homedir(),
     hidden: [repoRoot, benchTmp],

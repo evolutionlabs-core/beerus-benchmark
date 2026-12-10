@@ -13,7 +13,7 @@ export type SandboxSpec = {
 
 export const cliHomePaths: Record<string, string[]> = {
   claude: [".claude", ".claude.json"],
-  opencode: [".local/share/opencode", ".local/state/opencode", ".cache/opencode"],
+  opencode: [],
   codex: [],
   oracle: [],
 };

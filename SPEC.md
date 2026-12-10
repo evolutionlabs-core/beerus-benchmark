@@ -186,7 +186,8 @@ Every command passes through unchanged, `beerus up` included: it stays attached 
 
 Agents run inside an OS sandbox: `bwrap` (bubblewrap) on Linux, `sandbox-exec` on macOS. It is one command in front of the agent CLI, not a new machine. Inside it:
 
-- the home folder is hidden, except the agent CLI's own state (`~/.claude`, `~/.local/share/opencode`, ...) and the folders its binaries are installed in
+- the home folder is hidden, except the agent CLI's own state (`~/.claude`, ...) and the folders its binaries are installed in
+- OpenCode gets no part of the real home: each run has its own `HOME` next to the workspace, holding only a copy of `~/.local/share/opencode/auth.json` (mode 0600) and an empty `mcp` config. `PWD` is the workspace for every agent
 - the benchmark repo, the run logs and the stack logs are hidden
 - the real `beerus` binary cannot be read or run; only the wrapper works
 - the workspace, the wrapper and the launcher socket are visible

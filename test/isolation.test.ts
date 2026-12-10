@@ -1,7 +1,12 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { asksQuestion } from "../harness/asked.js";
 import { allowlistedEnv, cleanPath, gitEnv } from "../harness/env.js";
+import { opencodeIsolation } from "../harness/isolation.js";
 import { repoRoot, realBeerus } from "../harness/paths.js";
+import { homeAllowedFor } from "../harness/sandbox.js";
 import { redactDeep, redactText, secretEnvValues } from "../harness/redact.js";
 import { invalidReason, skillLoaded } from "../harness/runner.js";
 
@@ -156,5 +161,34 @@ describe("computer use guard", () => {
       { pid: 700, command: "/Applications/Codex Computer Use.app/SkyComputerUseClient" },
       { pid: 800, command: "node /x/cua_node/node_repl" },
     ]);
+  });
+});
+
+describe("opencode home", () => {
+  it("is a fresh home holding only the login and an empty mcp config", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bench-oc-"));
+    try {
+      const user = path.join(root, "user");
+      fs.mkdirSync(path.join(user, ".local", "share", "opencode"), { recursive: true });
+      fs.mkdirSync(path.join(user, ".config", "opencode"), { recursive: true });
+      fs.writeFileSync(path.join(user, ".local", "share", "opencode", "auth.json"), '{"k":"v"}');
+      fs.writeFileSync(path.join(user, ".local", "share", "opencode", "opencode.db"), "history");
+      const run = path.join(root, "run");
+      const iso = opencodeIsolation(run, user);
+      const home = path.join(run, "opencode-home");
+      expect(iso.env).toEqual({ HOME: home });
+      const files = (fs.readdirSync(home, { recursive: true, withFileTypes: true }) as fs.Dirent[]).filter((e) => e.isFile()).map((e) => path.relative(home, path.join(e.parentPath, e.name))).sort();
+      expect(files).toEqual([".config/opencode/opencode.json", ".local/share/opencode/auth.json"]);
+      expect(fs.statSync(path.join(home, ".local/share/opencode/auth.json")).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(fs.readFileSync(path.join(home, ".config/opencode/opencode.json"), "utf8")).mcp).toEqual({});
+      iso.cleanup();
+      expect(fs.existsSync(home)).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("needs no part of the real home", () => {
+    expect(homeAllowedFor("opencode", "/h", "linux").filter((p) => p.startsWith("/h/.local") || p.startsWith("/h/.config") || p.startsWith("/h/.cache"))).toEqual([]);
   });
 });

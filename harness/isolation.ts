@@ -22,11 +22,19 @@ export function codexIsolation(dir: string, userHome = os.homedir(), source = pr
   return { env: { CODEX_HOME: home }, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
 }
 
-export function opencodeIsolation(dir: string): Isolation {
-  const config = path.join(dir, "opencode-config");
-  fs.mkdirSync(path.join(config, "opencode"), { recursive: true });
-  fs.writeFileSync(path.join(config, "opencode", "opencode.json"), JSON.stringify({ $schema: "https://opencode.ai/config.json", mcp: {} }) + "\n");
-  return { env: { XDG_CONFIG_HOME: config }, cleanup: () => fs.rmSync(config, { recursive: true, force: true }) };
+export function opencodeIsolation(dir: string, userHome = os.homedir()): Isolation {
+  const home = path.join(dir, "opencode-home");
+  const data = path.join(home, ".local", "share", "opencode");
+  const config = path.join(home, ".config", "opencode");
+  fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(config, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(config, "opencode.json"), JSON.stringify({ $schema: "https://opencode.ai/config.json", mcp: {} }) + "\n");
+  const auth = path.join(userHome, ".local", "share", "opencode", "auth.json");
+  if (fs.existsSync(auth)) {
+    fs.copyFileSync(auth, path.join(data, "auth.json"));
+    fs.chmodSync(path.join(data, "auth.json"), 0o600);
+  }
+  return { env: { HOME: home }, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
 }
 
 export function isolate(cli: string, dir: string): Isolation {
