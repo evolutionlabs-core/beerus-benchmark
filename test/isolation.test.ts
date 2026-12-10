@@ -201,18 +201,18 @@ describe("opencode template", () => {
     fs.mkdirSync(data, { recursive: true });
     fs.writeFileSync(path.join(data, "auth.json"), '{"k":"v"}');
     const db = new DatabaseSync(path.join(data, "opencode.db"));
-    for (const t of tables) db.exec(`CREATE TABLE ${t} (id integer primary key, token text)`);
+    for (const t of tables) db.exec(t === "credential" ? "CREATE TABLE credential (id integer primary key, label text, value text)" : `CREATE TABLE ${t} (id integer primary key, token text)`);
     db.exec("CREATE TABLE message (id integer primary key, body text)");
     db.exec("CREATE TABLE migration (id text primary key, time_completed integer)");
     db.exec("INSERT INTO migration VALUES ('m1', 1)");
-    for (const t of tables) db.exec(`INSERT INTO ${t} (token) VALUES ('fake-${t}')`);
+    for (const t of tables) db.exec(t === "credential" ? "INSERT INTO credential (label, value) VALUES ('fake-label', 'fake-credential')" : `INSERT INTO ${t} (token) VALUES ('fake-${t}')`);
     db.exec("INSERT INTO message (body) VALUES ('history')");
     db.close();
     return { root, user: path.join(root, "user"), template: path.join(root, "template") };
   };
 
   it("copies the schema, the migration rows, only the account rows and the login, and each run gets its own copy", () => {
-    const { root, user, template } = setup(["account", "account_state", "control_account"]);
+    const { root, user, template } = setup(["account", "account_state", "control_account", "credential"]);
     try {
       const lines: string[] = [];
       buildOpencodeTemplate(template, user, (l) => lines.push(l));
@@ -220,10 +220,11 @@ describe("opencode template", () => {
       const dbFile = path.join(template, ".local/share/opencode/opencode.db");
       expect(fs.statSync(dbFile).mode & 0o777).toBe(0o600);
       const db = new DatabaseSync(dbFile, { readOnly: true });
-      expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r: any) => r.name)).toEqual(["account", "account_state", "control_account", "message", "migration"]);
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r: any) => r.name)).toEqual(["account", "account_state", "control_account", "credential", "message", "migration"]);
       expect(db.prepare("SELECT count(*) AS n FROM message").get()).toEqual({ n: 0 });
       expect(db.prepare("SELECT id FROM migration").all()).toEqual([{ id: "m1" }]);
       expect(db.prepare("SELECT token FROM account").all()).toEqual([{ token: "fake-account" }]);
+      expect(db.prepare("SELECT label, value FROM credential").all()).toEqual([{ label: "fake-label", value: "fake-credential" }]);
       db.close();
       const iso = opencodeIsolation(path.join(root, "run"), user, template);
       const home = path.join(root, "run", "opencode-home", ".local/share/opencode");
@@ -242,7 +243,7 @@ describe("opencode template", () => {
     try {
       const lines: string[] = [];
       buildOpencodeTemplate(template, user, (l) => lines.push(l));
-      expect(lines).toEqual(["opencode: opencode.db has no account_state, control_account tables; went on without them"]);
+      expect(lines).toEqual(["opencode: opencode.db has no account_state, control_account, credential tables; went on without them"]);
       fs.rmSync(path.join(user, ".local/share/opencode/opencode.db"));
       const again: string[] = [];
       buildOpencodeTemplate(template, user, (l) => again.push(l));
@@ -264,8 +265,11 @@ describe("opencode tokens", () => {
       const db = new DatabaseSync(path.join(data, "opencode.db"));
       db.exec("CREATE TABLE account (id integer primary key, email text, access_token text, refresh_token text)");
       db.exec("INSERT INTO account (email, access_token, refresh_token) VALUES ('someone@example.com', 'fake-access-token-0123456789', 'fake-refresh-token-0123456789')");
+      db.exec("CREATE TABLE credential (id integer primary key, label text, value text)");
+      db.exec(`INSERT INTO credential (label, value) VALUES ('fake-label-0123456789', '${JSON.stringify({ type: "oauth", token: "fake-credential-json-0123456789" })}')`);
+      db.exec("INSERT INTO credential (label, value) VALUES ('fake-label-0123456789', 'fake-credential-raw-0123456789')");
       db.close();
-      expect(opencodeSecrets(data).sort()).toEqual(["fake-access-token-0123456789", "fake-google-key-0123456789", "fake-refresh-token-0123456789"]);
+      expect(opencodeSecrets(data).sort()).toEqual(["fake-access-token-0123456789", "fake-credential-json-0123456789", "fake-credential-raw-0123456789", "fake-google-key-0123456789", "fake-refresh-token-0123456789"]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

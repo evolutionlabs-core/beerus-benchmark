@@ -25,7 +25,7 @@ export function codexIsolation(dir: string, userHome = os.homedir(), source = pr
 }
 
 const copiedTables = ["__drizzle_migrations", "migration", "kv"];
-const accountTables = ["account", "account_state", "control_account"];
+const accountTables = ["account", "account_state", "control_account", "credential"];
 
 export const opencodeTemplate = (benchTmp: string): string => path.join(benchTmp, "opencode-template");
 
@@ -45,6 +45,15 @@ export function buildOpencodeTemplate(template: string, userHome: string, log: (
 
 const tokenColumns = ["access_token", "refresh_token"];
 const minSecretLength = 16;
+
+function credentialStrings(value: unknown): string[] {
+  if (typeof value !== "string") return stringsIn(value);
+  try {
+    return stringsIn(JSON.parse(value));
+  } catch {
+    return stringsIn(value);
+  }
+}
 
 function stringsIn(value: unknown): string[] {
   if (typeof value === "string") return value.length >= minSecretLength ? [value] : [];
@@ -72,6 +81,10 @@ export function opencodeSecrets(data: string): string[] {
         for (const col of tokenColumns.filter((c) => have.includes(c))) {
           for (const row of db.prepare(`SELECT "${col}" AS v FROM "${table}"`).all() as { v: unknown }[]) for (const s of stringsIn(row.v)) out.add(s);
         }
+      }
+      const credentialColumns = (db.prepare('PRAGMA table_info("credential")').all() as { name: string }[]).map((c) => c.name);
+      if (credentialColumns.includes("value")) {
+        for (const row of db.prepare('SELECT "value" AS v FROM "credential"').all() as { v: unknown }[]) for (const s of credentialStrings(row.v)) out.add(s);
       }
     } finally {
       db.close();
