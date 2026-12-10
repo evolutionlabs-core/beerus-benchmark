@@ -11,6 +11,17 @@ Beerus Benchmark measures how well AI coding agents use [Beerus](https://github.
 
 Use it to compare agents, and to check that [Beerus Skills](https://github.com/evolutionlabs-core/beerus-skills) makes them better.
 
+## Results
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/results-dark.svg">
+    <img src="docs/results-light.svg" alt="With the Beerus skill, Claude Haiku passed 23 of 25 tasks, up from 15, and Claude Sonnet 23, up from 11" width="760">
+  </picture>
+</p>
+
+Each agent ran each task once through Claude Code, first without the skill and then with it.
+
 ## Requirements
 
 - Node.js 24
