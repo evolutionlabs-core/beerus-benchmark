@@ -89,7 +89,8 @@ receiver:   {port: 4000}   # harness webhook receiver, recording to collections
 bulk:       [{bank: bank-a, customers: 120}]
 ```
 
-- Names are unique per case (the case ID is appended to `name`), so cases on the shared stack never collide.
+- Names are unique per case (the case ID is appended to `name`), so different cases on the shared stack never collide.
+- The same case can run again on a stack (another agent or trial). Before the fixture, the harness records the ID of every customer and business at every active bank (`bindings.before`). Checks that find a customer or business by name (`balance` and `statement_has` with `customer`, `business`) skip those IDs, so a run is graded only on what it made itself, whatever ran before. Checks that take an account number, a business ID or a `@ref` need no such step.
 - The harness binds every `ref` to the real value it gets back from `--json` output: customer ID, account number, business ID, key, NIP code. `bindings.json` holds them.
 - `env: true` writes `BEERUS_BUSINESS_KEY`, `BEERUS_BUSINESS_API_URL` and `BEERUS_WEBHOOK_PUBLIC_KEY` to `.env` in the workspace.
 
@@ -158,8 +159,11 @@ These run after the agent exits, in the workspace, with the agent's files. The a
 
 ## Stack
 
-- **Workers.** `--workers N` (default 4, 1–20) runs N jobs at once. Worker `i` owns `$TMPDIR/agentbench/wi` and ports 18400+100·i to +99, so workers never share a folder, socket or port. Agents in one worker can see and signal other workers' processes; a PID namespace would also end the processes an agent leaves running between turns, so there is none. Use `--workers 1` when that matters.
+- **Workers.** `--workers N` (default 4, 1–20, capped by free Postgres connections) runs N jobs at once. Worker `i` owns `$TMPDIR/agentbench/wi` and ports 18400+100·i to +99, so workers never share a folder, socket or port. Agents in one worker can see and signal other workers' processes; a PID namespace would also end the processes an agent leaves running between turns, so there is none. Use `--workers 1` when that matters.
   - Jobs are every (case, agent, trial); shared cases go first.
+  - **Postgres room.** Postgres has `max_connections` connections (100 by default); each Beerus bank needs up to 8, each stack's NIBSS and CBN up to 16, and Beerus refuses `bank create` unless 13 are free. At the start of a batch the harness counts `pg_stat_activity` against `max_connections` and caps the workers so each worker's base stack (16 + 2 banks of 8 + 8 spare) fits. It prints why: `running 2 workers instead of 4: Postgres has 91 of 100 connections free and a worker can use up to 40`.
+  - **Reservations.** Before a worker builds a stack or starts a job, it reserves what the case can create: 16 for the stack, 8 for each bank (the base banks, the fixture's and every `bank create` in the gold) and 8 spare. The ledger and a fresh `pg_stat_activity` count must both leave 5 free. Reservations are granted one at a time, in the order asked, and held until the job ends, so two workers never claim the same room. A job waits up to its turn time plus 10 minutes. A worker holds one stack at a time: before a fresh case it tears its shared stack down.
+  - **When there is still no room.** If the wait runs out, or a fixture step or the agent's own call gets `Postgres has N of M connections in use`, the run is `invalid` with that reason, never FAIL. `oracle` and `noop` treat an invalid run as a problem and exit 1.
   - Cases whose files name a fixed port (`localhost:4000`, `"port": 4100`) never run at the same time as another case using that port.
 - **The shared stack** of a worker lives in `wi/ws`, with `.beerus` inside it.
   - `beerus init` uses the worker's first 50 ports (control, NIBSS, CBN, partner, widget and health); banks take the next free ports.
@@ -167,6 +171,7 @@ These run after the agent exits, in the workspace, with the agent's files. The a
   - A build that fails is torn down before the error is recorded.
 - **After each shared case:** clear the faults on every bank, resume suspended banks, and delete the workspace files except `.beerus`. Then wait up to 90 seconds for every bank to be active.
 - **Before each shared case:** check that Beerus answers and every bank is active, waiting up to 90 seconds. If not, rebuild the shared stack before the case runs, so one case's broken state never fails the next.
+- **A case never runs twice on one stack.** If the worker has already run the same case on its shared stack (another agent or trial), the stack is rebuilt first, so the agent never sees a second `Paylite 018` or `Musa Bello`. A rebuild takes about 3 seconds. The graders do not rely on it: they skip entities made before the run (see `fixture.yml`).
 - **Fresh cases** each run in a new workspace of their own (`wi/fresh-NNN`) on the worker's last 50 ports. The harness kills each fresh stack's process group afterwards, then runs `reset`.
 - **Before a batch:** `connect.localhost`, `bank-a.localhost` and `bank-b.localhost` must resolve, or the batch stops. Beerus probes banks by these names, and a bank it cannot reach loops in `repairing`.
 - **Never touch the user's own Beerus.** That means no default ports 7443–7499 and no `.beerus` outside the temp folder.
@@ -187,6 +192,8 @@ Agents run inside an OS sandbox: `bwrap` (bubblewrap) on Linux, `sandbox-exec` o
 - the workspace, the wrapper and the launcher socket are visible
 
 The parent session's `CLAUDE_*` variables are not passed on; only API keys, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR` and proxy settings are.
+
+The sandbox hides `~/.gitconfig`, so every agent gets `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and a fixed author and committer (`Beerus Benchmark <benchmark@beerus.localhost>`). The harness's own `git` calls in a workspace use the same values.
 
 If the trace shows the repo path or the real binary, the sandbox blocked it, so the run gets a note instead of being flagged. With `AGENTBENCH_SANDBOX=off` the run is flagged invalid, as before.
 
@@ -238,7 +245,7 @@ The result:
 - **`score`:** the share of checks that passed.
 - **`wrong_calls`:** calls that exited with a usage, unknown-flag or unknown-command error.
 - **`seconds`:** time spent inside the agent's turns, without fixtures, collection or grading.
-- **`invalid`:** the trace touched this repo's path, or the real binary was called directly.
+- **`invalid`:** the trace touched this repo's path, or the real binary was called directly, or Postgres ran out of connections for the fixture or one of the agent's calls.
 - **`ungraded`:** the judge could not decide after two asks. The run neither passes nor fails: it is left out of pass rates and counted on its own, for a person to look at.
 
 ## Data
@@ -301,6 +308,7 @@ The cases use these on top of the tables above.
 | `transfers[].to_virtual: REF` | Send to the business's virtual account with that `customer_ref` |
 | `businesses[].virtual_account: {customer_ref, name}` | Create the virtual account through the API |
 | `receiver: {port, start_after_fixture: true}` | Start the receiver only after the fixture has run, so earlier webhooks fail |
+| `receiver: {…, no_retry_for: 300s}` | With `start_after_fixture`, also wait until Beerus has recorded each fixture business's failed delivery and will not retry it for this long, then start the receiver. Beerus retries after 0, 5 s, 30 s and 2 min, then every 10 minutes or more, so this takes about 3 minutes and leaves the webhook `pending` with `connection refused` when the agent starts |
 | `leftover_database: SUFFIX` | `createdb` a database named with this setup's prefix plus `_SUFFIX` |
 | `stack: stopped` | Build the fixture, then stop `beerus up` |
 | `@REF.name` | The name with the case ID appended, as it was created |

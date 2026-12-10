@@ -1,9 +1,13 @@
 import type { Beerus } from "../../harness/beerus.js";
-import type { Bindings } from "../../harness/fixture.js";
+import type { Bindings, Before } from "../../harness/fixture.js";
 import type { CollectCtx } from "./types.js";
 
 export type AccountRow = { nuban: string; balance_minor: number; customer: string; name: string; status: string; tier: number; type: string };
 export type CustomerRow = { id: string; name: string; status: string; bvn: string };
+
+export function madeThisRun(before: Before | undefined, kind: keyof Before, bank: string, id: string): boolean {
+  return !(before?.[kind][bank] ?? []).includes(id);
+}
 
 export type Selector = { account?: string; bank?: string; customer?: { bank: string; name: string } };
 
@@ -14,7 +18,7 @@ export async function accountsFor(ctx: CollectCtx, sel: Selector): Promise<{ ban
     return { bank, rows };
   }
   const who = sel.customer as { bank: string; name: string };
-  const customers = (await ctx.beerus.listAll<CustomerRow>(["customers", "--bank", who.bank])).filter((c) => c.name.toLowerCase() === who.name.toLowerCase());
+  const customers = (await ctx.beerus.listAll<CustomerRow>(["customers", "--bank", who.bank])).filter((c) => c.name.toLowerCase() === who.name.toLowerCase() && madeThisRun(ctx.bindings.before, "customers", who.bank, c.id));
   const ids = new Set(customers.map((c) => c.id));
   const all = await ctx.beerus.listAll<AccountRow>(["accounts", "--bank", who.bank]);
   return { bank: who.bank, rows: all.filter((r) => ids.has(r.customer)) };

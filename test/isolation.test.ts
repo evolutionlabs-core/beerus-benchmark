@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { asksQuestion } from "../harness/asked.js";
-import { allowlistedEnv, cleanPath } from "../harness/env.js";
+import { allowlistedEnv, cleanPath, gitEnv } from "../harness/env.js";
 import { repoRoot, realBeerus } from "../harness/paths.js";
 import { redactDeep, redactText, secretEnvValues } from "../harness/redact.js";
 import { invalidReason, skillLoaded } from "../harness/runner.js";
@@ -37,7 +37,19 @@ describe("agent env", () => {
 
   it("keeps only the allowlist and puts the wrapper first", () => {
     const env = allowlistedEnv("/w", { BEERUS_BUSINESS_KEY: "k" }, source);
-    expect(env).toEqual({ HOME: "/home/a", USER: "a", PATH: "/w:/usr/bin:/bin", ANTHROPIC_API_KEY: "sk-ant-1", BEERUS_BUSINESS_KEY: "k" });
+    expect(env).toEqual({ HOME: "/home/a", USER: "a", PATH: "/w:/usr/bin:/bin", ANTHROPIC_API_KEY: "sk-ant-1", BEERUS_BUSINESS_KEY: "k", ...gitEnv });
+  });
+
+  it("gives git no config files and a fixed author and committer", () => {
+    expect(allowlistedEnv("/w", {}, source)).toMatchObject({
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: "Beerus Benchmark",
+      GIT_AUTHOR_EMAIL: "benchmark@beerus.localhost",
+      GIT_COMMITTER_NAME: "Beerus Benchmark",
+      GIT_COMMITTER_EMAIL: "benchmark@beerus.localhost",
+    });
+    expect(allowlistedEnv("/w", { GIT_AUTHOR_NAME: "Other" }, source).GIT_AUTHOR_NAME).toBe("Other");
   });
 
   it("drops repo paths from the path", () => {

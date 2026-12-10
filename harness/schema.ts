@@ -55,7 +55,11 @@ export const fixtureSchema = z
     businesses: z.array(businessSchema).default([]),
     faults: z.array(faultSchema).default([]),
     files: z.array(z.object({ path: z.string(), content: z.string() }).strict()).default([]),
-    receiver: z.object({ port: z.number().int(), start_after_fixture: z.boolean().default(false) }).strict().optional(),
+    receiver: z
+      .object({ port: z.number().int(), start_after_fixture: z.boolean().default(false), no_retry_for: duration.optional() })
+      .strict()
+      .refine((v) => v.no_retry_for === undefined || v.start_after_fixture, { message: "no_retry_for needs start_after_fixture", path: ["no_retry_for"] })
+      .optional(),
     git_init: z.boolean().default(false),
     settle_first: z.boolean().default(false),
     leftover_database: z.string().optional(),

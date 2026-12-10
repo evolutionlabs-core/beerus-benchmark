@@ -68,6 +68,7 @@ export function seatbeltProfile(s: SandboxSpec): string {
   for (const p of s.homeAllowed) lines.push(`(allow file-read* file-write* (subpath ${quote(p)}))`);
   for (const p of s.hidden) lines.push(`(deny file-read* file-write* (subpath ${quote(p)}))`);
   for (const p of s.visible) lines.push(`(allow file-read* file-write* (subpath ${quote(p)}))`);
+  lines.push("(allow file-read-metadata)");
   for (const b of s.blockedBinaries) lines.push(`(deny file-read* process-exec (literal ${quote(b)}))`);
   return lines.join("\n");
 }

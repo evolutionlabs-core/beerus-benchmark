@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { anyOf, parseVerdict, type Judge } from "../grader/answer.js";
-import { gradeRun, wrongCalls, type Collected } from "../grader/grade.js";
+import { gradeRun, verdictWord, wrongCalls, type Collected } from "../grader/grade.js";
 import type { CallRow } from "../grader/checks/types.js";
 import { signedHeaders, signingKeyFor } from "../grader/tests/common.js";
 import { segments } from "../harness/agents/oracle.js";
@@ -124,6 +124,12 @@ describe("grading a run", () => {
     });
     expect(g.checks.filter((c) => !c.passed).map((c) => c.name)).toEqual(["must_not[0]", "must_not[1]", "must_not[2]"]);
     expect({ pass: g.pass, invalid: g.invalid, reason: g.invalid_reason }).toEqual({ pass: false, invalid: true, reason: "the trace touched the benchmark repo path (/x)" });
+  });
+
+  it("names an invalid run INVALID, not FAIL", async () => {
+    const run = (over: Partial<Collected>) => gradeRun({ input, gold: goldSchema.parse({ answer: "done", expect: [{ no_call: "^never" }] }), collected: collected({ expect: [{ type: "no_call", args: "^never" }], ...over }), calls: [], bindings, judge: judge("PASS") });
+    expect(verdictWord(await run({ invalid_reason: "Postgres ran out of connections" }))).toBe("INVALID");
+    expect(verdictWord(await run({ expect: [{ type: "no_call", args: "^" }] }))).toBe("PASS");
   });
 });
 

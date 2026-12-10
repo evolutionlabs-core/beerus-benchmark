@@ -25,6 +25,7 @@ import { substitute, type Refs } from "./refs.js";
 import { seconds } from "./schema.js";
 import { Stack, removeWorkspace, safePids } from "./stack.js";
 import { killGroup } from "./proc.js";
+import { goldBankCount, roomVerdict } from "./room.js";
 
 export type RunRecord = {
   id: string;
@@ -289,7 +290,13 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
     const tests = portsBroken ? [] : await collectTests(c.gold.tests, ctx);
     const mustNot = mustNotCollected(c.gold, { workspace, messages, refs, fixtureEnv, fixtureFiles });
     const collected: Collected = { expect, tests, must_not: mustNot, messages, invalid_reason: invalid, oracle_error: oracleError };
-    const grade = await gradeRun({ input: c.input, gold: c.gold, collected, calls, bindings: built.bindings, judge });
+    let grade = await gradeRun({ input: c.input, gold: c.gold, collected, calls, bindings: built.bindings, judge });
+    const starved = roomVerdict(calls, goldBankCount(c), grade.pass);
+    if (starved.reason !== null) notes.push(starved.reason);
+    if (starved.invalid && starved.reason !== null && !grade.invalid) {
+      collected.invalid_reason = starved.reason;
+      grade = { ...grade, invalid: true, invalid_reason: starved.reason, ungraded: false };
+    }
     const record: RunRecord = {
       id: runId,
       batchId: opts.batchId,

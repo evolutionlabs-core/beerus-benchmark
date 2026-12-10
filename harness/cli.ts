@@ -56,11 +56,15 @@ function workerCount(value: string | undefined): number {
 }
 
 function summarise(kind: Kind, outcomes: Outcome[]): number {
-  const wrong = outcomes.filter((o) => (kind === "noop" ? o.grade.pass : !o.grade.pass));
+  const broken = outcomes.filter((o) => o.broken);
+  const sound = outcomes.filter((o) => !o.broken);
+  const wrong = sound.filter((o) => (kind === "noop" ? o.grade.pass : !o.grade.pass));
   const word = kind === "noop" ? "passed but must fail" : "failed";
-  console.log(`\n${outcomes.length} run(s), ${wrong.length} ${kind === "run" ? "failed" : word}`);
+  console.log(`\n${outcomes.length} run(s), ${wrong.length} ${kind === "run" ? "failed" : word}${broken.length > 0 ? `, ${broken.length} invalid or broken` : ""}`);
   for (const o of wrong) console.log(`  ${o.caseId} ${o.agentId} t${o.trial}`);
-  return kind === "run" ? 0 : wrong.length === 0 ? 0 : 1;
+  for (const o of broken) console.log(`  ${o.caseId} ${o.agentId} t${o.trial} is ${o.grade.invalid ? "invalid" : "a harness error"}`);
+  if (kind === "run") return 0;
+  return wrong.length === 0 && broken.length === 0 ? 0 : 1;
 }
 
 async function writeReport(db: Awaited<ReturnType<typeof connect>>, id: string, casesDir: string): Promise<string> {
