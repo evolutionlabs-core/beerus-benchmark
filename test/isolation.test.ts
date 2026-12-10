@@ -203,13 +203,15 @@ describe("opencode template", () => {
     const db = new DatabaseSync(path.join(data, "opencode.db"));
     for (const t of tables) db.exec(`CREATE TABLE ${t} (id integer primary key, token text)`);
     db.exec("CREATE TABLE message (id integer primary key, body text)");
+    db.exec("CREATE TABLE migration (id text primary key, time_completed integer)");
+    db.exec("INSERT INTO migration VALUES ('m1', 1)");
     for (const t of tables) db.exec(`INSERT INTO ${t} (token) VALUES ('fake-${t}')`);
     db.exec("INSERT INTO message (body) VALUES ('history')");
     db.close();
     return { root, user: path.join(root, "user"), template: path.join(root, "template") };
   };
 
-  it("copies only the account rows and the login, and each run gets its own copy", () => {
+  it("copies the schema, the migration rows, only the account rows and the login, and each run gets its own copy", () => {
     const { root, user, template } = setup(["account", "account_state", "control_account"]);
     try {
       const lines: string[] = [];
@@ -218,7 +220,9 @@ describe("opencode template", () => {
       const dbFile = path.join(template, ".local/share/opencode/opencode.db");
       expect(fs.statSync(dbFile).mode & 0o777).toBe(0o600);
       const db = new DatabaseSync(dbFile, { readOnly: true });
-      expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r: any) => r.name)).toEqual(["account", "account_state", "control_account"]);
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r: any) => r.name)).toEqual(["account", "account_state", "control_account", "message", "migration"]);
+      expect(db.prepare("SELECT count(*) AS n FROM message").get()).toEqual({ n: 0 });
+      expect(db.prepare("SELECT id FROM migration").all()).toEqual([{ id: "m1" }]);
       expect(db.prepare("SELECT token FROM account").all()).toEqual([{ token: "fake-account" }]);
       db.close();
       const iso = opencodeIsolation(path.join(root, "run"), user, template);

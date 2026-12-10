@@ -24,6 +24,7 @@ export function codexIsolation(dir: string, userHome = os.homedir(), source = pr
   return { env: { CODEX_HOME: home }, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
 }
 
+const copiedTables = ["__drizzle_migrations", "migration", "kv"];
 const accountTables = ["account", "account_state", "control_account"];
 
 export const opencodeTemplate = (benchTmp: string): string => path.join(benchTmp, "opencode-template");
@@ -49,14 +50,11 @@ export function buildOpencodeTemplate(template: string, userHome: string, log: (
   const source = new DatabaseSync(dbFile, { readOnly: true });
   const target = new DatabaseSync(path.join(data, "opencode.db"));
   try {
-    const missing: string[] = [];
-    for (const table of accountTables) {
-      const def = source.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string } | undefined;
-      if (def === undefined) {
-        missing.push(table);
-        continue;
-      }
-      target.exec(def.sql);
+    const defs = source.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, rowid").all() as { type: string; name: string; sql: string }[];
+    for (const d of defs) target.exec(d.sql);
+    const tables = new Set(defs.filter((d) => d.type === "table").map((d) => d.name));
+    const missing = accountTables.filter((t) => !tables.has(t));
+    for (const table of [...copiedTables, ...accountTables].filter((t) => tables.has(t))) {
       const rows = source.prepare(`SELECT * FROM "${table}"`).all() as Record<string, any>[];
       for (const row of rows) {
         const cols = Object.keys(row);
