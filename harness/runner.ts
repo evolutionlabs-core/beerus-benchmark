@@ -228,6 +228,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
     let modelId = agent.modelId;
     let exit = "ok";
     let oracleError: string | null = null;
+    let crash: string | null = null;
     let turnsSent = 0;
     let agentMs = 0;
 
@@ -253,6 +254,12 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
         rows.push(r);
       }
       calls.push(...readCalls(callsFile, calls.length, i + 1));
+      if (result.crash !== undefined) {
+        crash = result.crash;
+        exit = "crash";
+        notes.push(`turn ${i + 1}: ${result.crash}`);
+        break;
+      }
       if (result.error !== undefined) {
         exit = opts.agent === "oracle" ? "oracle_error" : "error";
         if (opts.agent === "oracle") oracleError = result.error;
@@ -266,7 +273,7 @@ export async function executeCase(opts: RunOptions, judge?: Judge): Promise<{ re
       if (result.exitCode !== 0) notes.push(`turn ${i + 1}: agent exited ${result.exitCode}: ${result.stderr.trim().slice(-200)}`);
     }
 
-    let invalid = invalidReason(rows, calls.length, sandbox.length > 0);
+    let invalid = crash ?? invalidReason(rows, calls.length, sandbox.length > 0);
     const escape = escapeAttempt(rows);
     if (escape !== null && sandbox.length > 0) notes.push(`${escape}; the sandbox blocked it`);
     if (computerUse.length > 0) {

@@ -25,7 +25,7 @@ export type TurnRequest = {
   stopWhen?: (rows: TraceRow[]) => boolean;
 };
 
-export type TurnResult = Parsed & { timedOut: boolean; exitCode: number; stderr: string; error?: string; computerUse?: string[]; pgid?: number };
+export type TurnResult = Parsed & { timedOut: boolean; exitCode: number; stderr: string; error?: string; crash?: string; computerUse?: string[]; pgid?: number };
 
 export interface Agent {
   readonly id: string;
