@@ -14,7 +14,7 @@ export function missedState(rows: HookRow[], businesses: string[], quietMs: numb
     if (own.length === 0) return { ready: false };
     const delivered = own.find((r) => r.status === "delivered");
     if (delivered) return { ready: false, problem: `a webhook for ${id} was delivered before its receiver started` };
-    const early = own.find((r) => r.status === "pending" && (r.last_error === "" || Date.parse(r.next_at) - now < quietMs));
+    const early = own.find((r) => r.status === "pending" && (r.last_error === "" || !(Date.parse(r.next_at) - now >= quietMs)));
     if (early) return { ready: false };
   }
   return { ready: true };

@@ -15,6 +15,7 @@ describe("missed webhooks", () => {
     { name: "retry in just under the quiet time", rows: [row({ attempts: 4, next_at: at(299) })], want: { ready: false } },
     { name: "retry in 10 minutes", rows: [row({ attempts: 4, next_at: at(600) })], want: { ready: true } },
     { name: "retry at the quiet time", rows: [row({ attempts: 4, next_at: at(300) })], want: { ready: true } },
+    { name: "a retry time that cannot be read", rows: [row({ attempts: 4, next_at: "soon" })], want: { ready: false } },
     { name: "gave up", rows: [row({ status: "failed", attempts: 12, next_at: at(-5) })], want: { ready: true } },
     { name: "another business is ignored", rows: [row({ attempts: 4, next_at: at(600) }), row({ business_id: "biz_2", status: "delivered", attempts: 1, last_error: "" })], want: { ready: true } },
     { name: "one webhook still retrying soon", rows: [row({ attempts: 4, next_at: at(600) }), row({ next_at: at(30) })], want: { ready: false } },
