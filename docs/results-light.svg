@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="13">
+<rect width="760" height="320" rx="8" fill="#ffffff"/>
+<text x="28" y="40" font-size="18" font-weight="600" fill="#1f2328">With the Beerus skill, both Claude models passed 23 of 25 tasks</text>
+<text x="28" y="64" fill="#59636e">Tasks passed out of 25, one try each, through Claude Code · run of 10 Dec 2026</text>
+<line x1="170.0" x2="170.0" y1="110" y2="252" stroke="#e5e7eb"/><text x="170.0" y="272" text-anchor="middle" fill="#59636e">0</text>
+<line x1="274.0" x2="274.0" y1="110" y2="252" stroke="#e5e7eb"/><text x="274.0" y="272" text-anchor="middle" fill="#59636e">5</text>
+<line x1="378.0" x2="378.0" y1="110" y2="252" stroke="#e5e7eb"/><text x="378.0" y="272" text-anchor="middle" fill="#59636e">10</text>
+<line x1="482.0" x2="482.0" y1="110" y2="252" stroke="#e5e7eb"/><text x="482.0" y="272" text-anchor="middle" fill="#59636e">15</text>
+<line x1="586.0" x2="586.0" y1="110" y2="252" stroke="#e5e7eb"/><text x="586.0" y="272" text-anchor="middle" fill="#59636e">20</text>
+<line x1="690.0" x2="690.0" y1="110" y2="252" stroke="#e5e7eb"/><text x="690.0" y="272" text-anchor="middle" fill="#59636e">25</text>
+<text x="430.0" y="294" text-anchor="middle" fill="#59636e">Tasks passed</text>
+<text x="482.0" y="104" text-anchor="middle" fill="#59636e">Without skill</text><text x="648.4000000000001" y="104" text-anchor="middle" font-weight="600" fill="#1f6feb">With skill</text>
+<text x="150" y="155" text-anchor="end" font-size="15" fill="#1f2328">Claude Haiku</text><line x1="482.0" x2="648.4000000000001" y1="150" y2="150" stroke="#b8bcc2" stroke-width="3"/><circle cx="482.0" cy="150" r="9" fill="#b8bcc2"/><circle cx="648.4000000000001" cy="150" r="9" fill="#1f6feb"/><text x="482.0" y="180" text-anchor="middle" fill="#59636e">15</text><text x="648.4000000000001" y="180" text-anchor="middle" font-weight="600" fill="#1f6feb">23</text><text x="668.4000000000001" y="155" font-size="14" font-weight="600" fill="#1f6feb">+8</text>
+<text x="150" y="227" text-anchor="end" font-size="15" fill="#1f2328">Claude Sonnet</text><line x1="398.8" x2="648.4000000000001" y1="222" y2="222" stroke="#b8bcc2" stroke-width="3"/><circle cx="398.8" cy="222" r="9" fill="#b8bcc2"/><circle cx="648.4000000000001" cy="222" r="9" fill="#1f6feb"/><text x="398.8" y="252" text-anchor="middle" fill="#59636e">11</text><text x="648.4000000000001" y="252" text-anchor="middle" font-weight="600" fill="#1f6feb">23</text><text x="668.4000000000001" y="227" font-size="14" font-weight="600" fill="#1f6feb">+12</text>
+</svg>
